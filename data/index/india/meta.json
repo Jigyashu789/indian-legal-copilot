@@ -1,0 +1,32 @@
+{
+  "corpus": "india",
+  "acts": {
+    "BNS": {
+      "units": 358,
+      "chunks": 400,
+      "as_on": "6th October, 2025",
+      "coverage": 1.0
+    },
+    "BNSS": {
+      "units": 531,
+      "chunks": 583,
+      "as_on": null,
+      "coverage": 1.0
+    },
+    "BSA": {
+      "units": 170,
+      "chunks": 182,
+      "as_on": "6th October, 2025",
+      "coverage": 1.0
+    },
+    "COI": {
+      "units": 469,
+      "chunks": 523,
+      "as_on": "9th December, 2020"
+    }
+  },
+  "embedding_model": "BAAI/bge-small-en-v1.5",
+  "n_chunks": 1688,
+  "build_seconds": 154.9,
+  "offence_cards": 440
+}
