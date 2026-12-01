@@ -1,0 +1,141 @@
+import pytest
+
+from legal_copilot.features.compare import compare_legacy, compare_sections, diff_words, render_html
+from legal_copilot.features.convert import RefStatus, convert_document
+from legal_copilot.features.lookup import Section, SectionIndex, _join_parts
+from legal_copilot.ingest.chunker import chunk_act
+from legal_copilot.ingest.pdf_parser import extract_as_on, normalize, strip_front_matter
+from legal_copilot.retrieval.router import StatuteRef
+from tests.conftest import IPC
+
+# Synthetic "old code" text so the comparison has both sides.
+OLD_ACT = """BE it enacted:—
+302. Punishment for murder.—Whoever commits murder shall be punished with death, or
+imprisonment for life, and shall also be liable to fine.
+"""
+
+
+@pytest.fixture
+def index(chunks):
+    old = chunk_act(strip_front_matter(normalize(OLD_ACT)), IPC)
+    return SectionIndex(chunks + old)
+
+
+def test_router_handles_fir_style_lists(router):
+    spans = router.find_ref_spans("Case registered u/s 302/34 IPC and sections 323, 504 IPC.")
+    assert [[r.number for r in s.refs] for s in spans] == [["302", "34"], ["323", "504"]]
+
+
+def test_extract_as_on():
+    assert extract_as_on("The Act\n[As on the 6th October, 2025]\n...") == "6th October, 2025"
+    assert extract_as_on("no date here") is None
+
+
+def test_join_parts_removes_overlap():
+    assert _join_parts(["abc " * 10 + "tail of part one", "tail of part one and more"]).endswith(
+        "tail of part one and more"
+    )
+
+
+def test_section_lookup_strips_subsection(index):
+    assert index.get("BNS", "6(2)").title == "Theft"
+    assert index.get("bns", "4").citation_key == "BNS s.4"
+    assert index.get("BNS", "999") is None
+
+
+def test_diff_words_detects_changes():
+    sim, ops = diff_words("punished with imprisonment for seven years", "punished with ten years")
+    assert 0 < sim < 1
+    assert any(o.op != "equal" for o in ops)
+
+
+def test_compare_legacy_highlights_penalty_change(index, router):
+    cmp = compare_legacy(StatuteRef("IPC", "302"), index, router)
+    assert cmp is not None
+    assert cmp.old.citation_key == "IPC s.302" and cmp.new.citation_key == "BNS s.4"
+    assert "not yet verified" in cmp.mapping_note
+    assert any("death" in (o.old + o.new) for o in cmp.key_changes) or cmp.similarity > 0.8
+    html = render_html(cmp)
+    assert "<del" in html or "<ins" in html
+
+
+def test_compare_identical_sections():
+    s = Section("A", "A", "section", "1", "t", None, "same words here", None)
+    cmp = compare_sections(s, s)
+    assert cmp.similarity == 1.0 and cmp.key_changes == []
+
+
+def test_convert_document(index, router):
+    fir = "FIR No. 12/2023 registered u/s 302/34 IPC. Accused also booked u/s 379 IPC and 4 BNS."
+    res = convert_document(fir, router, index)
+    by = {r.original: r for r in res.refs}
+    assert by["IPC s.302"].status == RefStatus.MAPPED
+    assert by["IPC s.302"].new_ref == "BNS s.4"
+    assert by["IPC s.302"].new_title == "Punishment for murder"
+    assert by["IPC s.379"].new_ref == "BNS s.6(2)"
+    assert by["IPC s.34"].status == RefStatus.UNMAPPED  # not in the test mapping table
+    assert by["BNS s.4"].status == RefStatus.CURRENT
+    assert "302/34 IPC [→ BNS 4, IPC 34: no mapping]" in res.annotated_text
+    assert "379 IPC [→ BNS 6(2)]" in res.annotated_text
+    assert res.stats == {"mapped": 2, "unmapped": 1, "current": 1}
+
+
+def test_convert_counts_repeats(index, router):
+    res = convert_document("u/s 302 IPC ... again u/s 302 IPC", router, index)
+    assert res.refs[0].occurrences == 2
+
+
+# ------------------------------------------------------------------ language
+
+from legal_copilot.features.language import detect_language, prepare_query  # noqa: E402
+from legal_copilot.models import AnswerStatus  # noqa: E402
+from legal_copilot.pipeline import CopilotPipeline  # noqa: E402
+from tests.conftest import FakeLLM  # noqa: E402
+
+
+@pytest.mark.parametrize(
+    "text,lang",
+    [
+        ("What is the punishment for theft?", "en"),
+        ("चोरी की सज़ा क्या है?", "hi"),
+        ("chori ki saza kya hai?", "hinglish"),
+        ("IPC 302 kya hai", "hinglish"),
+        ("Is a confession to police admissible?", "en"),
+    ],
+)
+def test_detect_language(text, lang):
+    assert detect_language(text) == lang
+
+
+def test_prepare_query_rewrites_only_non_english():
+    llm = FakeLLM("punishment for theft")
+    assert prepare_query("What is theft?", llm).search_query == "What is theft?"
+    p = prepare_query("chori ki saza kya hai?", llm)
+    assert p.search_query == "punishment for theft" and p.language == "hinglish"
+    assert prepare_query("chori ki saza kya hai?", None).search_query.startswith("chori")
+
+
+def test_router_understands_dhara_and_anuchhed(router):
+    refs = router.find_refs("IPC dhara 302 aur अनुच्छेद 21")
+    assert {(r.act_code, r.number) for r in refs} >= {("IPC", "302"), ("COI", "21")}
+
+
+class ScriptedLLM:
+    """First call = query rewrite, second call = answer."""
+
+    def __init__(self, *replies):
+        self.replies = list(replies)
+        self.calls = []
+
+    def complete(self, system, user):
+        self.calls.append((system, user))
+        return self.replies.pop(0)
+
+
+def test_hinglish_question_end_to_end(retriever, router, settings):
+    llm = ScriptedLLM("what is dowry death", "Dahej mrityu ka matlab ... [BNS s.5]")
+    ans = CopilotPipeline(retriever, router, llm, settings).ask("dahej se maut kya hoti hai?")
+    assert ans.status == AnswerStatus.ANSWERED and ans.language == "hinglish"
+    assert ans.citations[0].key == "BNS s.5"
+    assert "Hinglish" in llm.calls[1][0]  # answer-language instruction in system prompt
+    assert "query_rewrite" in ans.latency_ms

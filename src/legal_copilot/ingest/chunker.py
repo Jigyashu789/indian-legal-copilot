@@ -99,7 +99,7 @@ def _split_long(text: str) -> list[str]:
     return parts
 
 
-def chunk_act(text: str, act: ActConfig) -> list[Chunk]:
+def chunk_act(text: str, act: ActConfig, as_on: str | None = None) -> list[Chunk]:
     """Split one act's text into section-level chunks."""
     headings = _find_headings(text)
     chapters = [
@@ -126,6 +126,7 @@ def chunk_act(text: str, act: ActConfig) -> list[Chunk]:
                     chapter=chapter,
                     part=part_idx,
                     text=part_text,
+                    as_on=as_on,
                 )
             )
     return chunks

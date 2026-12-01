@@ -50,5 +50,20 @@ def strip_front_matter(text: str) -> str:
     return text
 
 
+_AS_ON = re.compile(r"\[\s*As\s+on\s+(?:the\s+)?([^\]]{4,40}?)\s*\]", re.IGNORECASE)
+
+
+def extract_as_on(text: str) -> str | None:
+    """India Code PDFs print the consolidation date: '[As on the 6th October, 2025]'."""
+    m = _AS_ON.search(text[:5000])
+    return re.sub(r"\s+", " ", m.group(1)).strip() if m else None
+
+
+def load_act(pdf_path: str | Path) -> tuple[str, str | None]:
+    """Return (enacted text, as-on date)."""
+    raw = normalize(extract_text(pdf_path))
+    return strip_front_matter(raw), extract_as_on(raw)
+
+
 def load_act_text(pdf_path: str | Path) -> str:
-    return strip_front_matter(normalize(extract_text(pdf_path)))
+    return load_act(pdf_path)[0]

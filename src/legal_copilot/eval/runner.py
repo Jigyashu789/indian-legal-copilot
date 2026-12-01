@@ -70,9 +70,10 @@ class ItemResult(BaseModel):
 
 def run_retrieval(pipeline: CopilotPipeline, item: EvalItem, use_router: bool = True) -> ItemResult:
     t0 = time.perf_counter()
-    question = pipeline.prepare_query(item.question) if hasattr(pipeline, "prepare_query") else None
-    query = question.search_query if question else item.question
-    pinned = pipeline.router.route(item.question).pinned if use_router else []
+    prepared = pipeline.prepare_query(item.question)
+    query = prepared.search_query
+    route_text = f"{item.question}\n{query}"
+    pinned = pipeline.router.route(route_text).pinned if use_router else []
     res = pipeline.retriever.retrieve(query, pinned=pinned)
     return ItemResult(
         id=item.id,

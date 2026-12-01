@@ -12,7 +12,7 @@ import time
 
 from legal_copilot.config import load_corpus, load_settings
 from legal_copilot.ingest.chunker import chunk_act, unit_count
-from legal_copilot.ingest.pdf_parser import load_act_text
+from legal_copilot.ingest.pdf_parser import load_act
 from legal_copilot.models import Chunk
 from legal_copilot.retrieval.dense import SentenceTransformerEmbedder, VectorStore
 
@@ -28,9 +28,10 @@ def collect_chunks(corpus_path: str, settings) -> tuple[list[Chunk], dict]:
         if not pdf.exists():
             logger.warning("SKIP %s: %s not found", act.code, pdf)
             continue
-        act_chunks = chunk_act(load_act_text(pdf), act)
+        text, as_on = load_act(pdf)
+        act_chunks = chunk_act(text, act, as_on=as_on)
         n_units = unit_count(act_chunks)
-        stats[act.code] = {"units": n_units, "chunks": len(act_chunks)}
+        stats[act.code] = {"units": n_units, "chunks": len(act_chunks), "as_on": as_on}
         msg = f"{act.code}: {n_units} {act.unit}s, {len(act_chunks)} chunks"
         if act.expected_units:
             coverage = n_units / act.expected_units

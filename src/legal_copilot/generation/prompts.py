@@ -26,6 +26,8 @@ def format_context(chunks: list[RetrievedChunk]) -> str:
         header = f"[{c.citation_key}] {c.act_name} — {c.unit.title()} {c.number}: {c.title}"
         if c.part:
             header += f" (part {c.part + 1})"
+        if c.as_on:
+            header += f" [text as on {c.as_on}]"
         blocks.append(f"{header}\n{c.text}")
     return "\n\n---\n\n".join(blocks)
 

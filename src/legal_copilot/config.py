@@ -47,6 +47,7 @@ class LLMSettings(BaseModel):
 
 class GenerationSettings(BaseModel):
     strict_citations: bool = True
+    multilingual: bool = True  # Hindi/Hinglish query rewriting + answer in user's language
 
 
 class EvalSettings(BaseModel):

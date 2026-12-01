@@ -6,6 +6,11 @@ import logging
 import time
 
 from legal_copilot.config import Settings, load_corpus, load_settings
+from legal_copilot.features.language import (
+    PreparedQuery,
+    answer_language_instruction,
+)
+from legal_copilot.features.language import prepare_query as _prepare_query
 from legal_copilot.generation.citations import validate_citations
 from legal_copilot.generation.llm import LLMClient
 from legal_copilot.generation.prompts import INSUFFICIENT, SYSTEM_PROMPT, build_user_prompt
@@ -18,6 +23,10 @@ logger = logging.getLogger(__name__)
 REFUSAL_TEXT = (
     "I couldn't find provisions in the indexed statutes that answer this reliably, "
     "so I won't guess. Try naming the act or section, or rephrasing the question."
+)
+REFUSAL_TEXT_HI = (
+    "उपलब्ध कानूनों में इस प्रश्न का भरोसेमंद उत्तर नहीं मिला, इसलिए मैं अनुमान नहीं लगाऊँगा। "
+    "कृपया अधिनियम या धारा का नाम बताएँ, या प्रश्न दोबारा लिखें।"
 )
 
 
@@ -34,24 +43,34 @@ class CopilotPipeline:
         self.llm = llm
         self.settings = settings
 
+    def prepare_query(self, question: str) -> PreparedQuery:
+        """Detect language; rewrite Hindi/Hinglish into an English search query."""
+        return _prepare_query(question, self.llm, self.settings.generation.multilingual)
+
     def ask(self, question: str) -> Answer:
         question = question.strip()
         timings: dict[str, float] = {}
         t0 = time.perf_counter()
 
-        route = self.router.route(question)
-        result = self.retriever.retrieve(question, pinned=route.pinned)
+        prepared = self.prepare_query(question)
+        if prepared.search_query != question:
+            timings["query_rewrite"] = (time.perf_counter() - t0) * 1000
+        # Route on both: numbers survive in the original, legal terms appear in the rewrite.
+        route = self.router.route(f"{question}\n{prepared.search_query}")
+        result = self.retriever.retrieve(prepared.search_query, pinned=route.pinned)
         timings["retrieval"] = (time.perf_counter() - t0) * 1000
+        lang = prepared.language
 
         def refuse() -> Answer:
             timings["total"] = (time.perf_counter() - t0) * 1000
             return Answer(
                 question=question,
-                answer=REFUSAL_TEXT,
+                answer=REFUSAL_TEXT_HI if lang == "hi" else REFUSAL_TEXT,
                 status=AnswerStatus.REFUSED,
                 mappings=route.mappings,
                 retrieved=result.chunks,
                 latency_ms=timings,
+                language=lang,
             )
 
         if not result.sufficient or not result.chunks:
@@ -59,7 +78,8 @@ class CopilotPipeline:
 
         t1 = time.perf_counter()
         raw = self.llm.complete(
-            SYSTEM_PROMPT, build_user_prompt(question, result.chunks, route.mappings)
+            SYSTEM_PROMPT + answer_language_instruction(lang),
+            build_user_prompt(question, result.chunks, route.mappings),
         )
         timings["generation"] = (time.perf_counter() - t1) * 1000
         usage = dict(getattr(self.llm, "last_usage", None) or {})
@@ -90,6 +110,8 @@ class CopilotPipeline:
             retrieved=result.chunks,
             latency_ms=timings,
             usage=usage,
+            as_on={rc.chunk.act_code: rc.chunk.as_on for rc in result.chunks if rc.chunk.as_on},
+            language=lang,
         )
 
 

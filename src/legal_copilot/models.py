@@ -19,6 +19,7 @@ class Chunk(BaseModel):
     chapter: str | None = None
     part: int = 0  # >0 when a long section was split
     text: str
+    as_on: str | None = None  # version date printed on the source PDF ("6th October, 2025")
 
     @property
     def citation_key(self) -> str:
@@ -74,6 +75,8 @@ class Answer(BaseModel):
     retrieved: list[RetrievedChunk] = Field(default_factory=list)
     latency_ms: dict[str, float] = Field(default_factory=dict)
     usage: dict[str, int] = Field(default_factory=dict)  # LLM token counts
+    as_on: dict[str, str] = Field(default_factory=dict)  # act code -> text version date
+    language: str = "en"  # language the answer was written in
     disclaimer: str = (
         "This is general legal information generated from statute text, not legal advice. "
         "Consult a qualified advocate for your situation."
