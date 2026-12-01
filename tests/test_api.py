@@ -22,7 +22,7 @@ def client(retriever, router, settings):
 
 def test_health(client):
     body = client.get("/health").json()
-    assert body["status"] == "ok" and body["chunks_indexed"] > 0
+    assert body["status"] == "ok" and body["chunks"] > 0
 
 
 def test_ask(client):
@@ -35,6 +35,12 @@ def test_ask(client):
 def test_get_section(client):
     assert client.get("/sections/bns/4").json()["title"] == "Punishment for murder"
     assert client.get("/sections/BNS/999").status_code == 404
+
+
+def test_feature_endpoints(client):
+    assert client.post("/convert", json={"text": "u/s 302 IPC"}).json()["stats"]["mapped"] == 1
+    assert client.get("/compare/IPC/302").status_code == 404  # IPC text not in this index
+    assert client.get("/offences/999").status_code == 404
 
 
 def test_validation(client):
