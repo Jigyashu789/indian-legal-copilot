@@ -11,10 +11,11 @@ from legal_copilot.features.language import (
     answer_language_instruction,
 )
 from legal_copilot.features.language import prepare_query as _prepare_query
+from legal_copilot.features.offence_cards import OffenceCard, OffenceCardIndex
 from legal_copilot.generation.citations import validate_citations
 from legal_copilot.generation.llm import LLMClient
 from legal_copilot.generation.prompts import INSUFFICIENT, SYSTEM_PROMPT, build_user_prompt
-from legal_copilot.models import Answer, AnswerStatus
+from legal_copilot.models import Answer, AnswerStatus, RetrievedChunk
 from legal_copilot.retrieval.hybrid import HybridRetriever
 from legal_copilot.retrieval.router import QueryRouter
 
@@ -37,11 +38,39 @@ class CopilotPipeline:
         router: QueryRouter,
         llm: LLMClient,
         settings: Settings,
+        offence_cards: OffenceCardIndex | None = None,
+        offence_act: str = "BNS",
     ) -> None:
         self.retriever = retriever
         self.router = router
         self.llm = llm
         self.settings = settings
+        self.offence_cards = offence_cards or OffenceCardIndex([])
+        self.offence_act = offence_act
+
+    def attach_offence_cards(
+        self, chunks: list[RetrievedChunk], top_n: int = 3
+    ) -> tuple[list[RetrievedChunk], list[OffenceCard]]:
+        """Add the official classification (cognizable / bailable / court) to offence sections
+        that are pinned or in the top results, so answers about bail etc. are table-backed."""
+        if not len(self.offence_cards):
+            return chunks, []
+        out, cards = [], []
+        for i, rc in enumerate(chunks):
+            c = rc.chunk
+            found = (
+                self.offence_cards.for_section(c.number)
+                if c.act_code == self.offence_act and c.part == 0 and (rc.pinned or i < top_n)
+                else []
+            )
+            if found:
+                cards.extend(found)
+                note = "\n[Classification per BNSS First Schedule] " + " ".join(
+                    f.summary for f in found
+                )
+                rc = rc.model_copy(update={"chunk": c.model_copy(update={"text": c.text + note})})
+            out.append(rc)
+        return out, cards
 
     def prepare_query(self, question: str) -> PreparedQuery:
         """Detect language; rewrite Hindi/Hinglish into an English search query."""
@@ -76,10 +105,11 @@ class CopilotPipeline:
         if not result.sufficient or not result.chunks:
             return refuse()
 
+        context_chunks, cards = self.attach_offence_cards(result.chunks)
         t1 = time.perf_counter()
         raw = self.llm.complete(
             SYSTEM_PROMPT + answer_language_instruction(lang),
-            build_user_prompt(question, result.chunks, route.mappings),
+            build_user_prompt(question, context_chunks, route.mappings),
         )
         timings["generation"] = (time.perf_counter() - t1) * 1000
         usage = dict(getattr(self.llm, "last_usage", None) or {})
@@ -112,6 +142,7 @@ class CopilotPipeline:
             usage=usage,
             as_on={rc.chunk.act_code: rc.chunk.as_on for rc in result.chunks if rc.chunk.as_on},
             language=lang,
+            offence_cards=cards,
         )
 
 
@@ -142,4 +173,7 @@ def build_pipeline(settings: Settings | None = None, with_llm: bool = True) -> C
     mapping_path = settings.path(corpus.mapping_file) if corpus.mapping_file else None
     router = QueryRouter(corpus, load_mappings(mapping_path))
     llm = OpenAICompatibleClient(settings.llm) if with_llm else NullLLM()
-    return CopilotPipeline(retriever, router, llm, settings)
+    index_dir = settings.path(settings.index_dir) / corpus.name
+    cards = OffenceCardIndex.load(index_dir / "offence_cards.jsonl")
+    target = corpus.offence_schedule.target_act if corpus.offence_schedule else "BNS"
+    return CopilotPipeline(retriever, router, llm, settings, cards, target)

@@ -6,6 +6,8 @@ from enum import Enum
 
 from pydantic import BaseModel, Field
 
+from legal_copilot.features.offence_cards import OffenceCard
+
 
 class Chunk(BaseModel):
     """A retrievable unit of law: one section/article, or a part of a long one."""
@@ -77,6 +79,7 @@ class Answer(BaseModel):
     usage: dict[str, int] = Field(default_factory=dict)  # LLM token counts
     as_on: dict[str, str] = Field(default_factory=dict)  # act code -> text version date
     language: str = "en"  # language the answer was written in
+    offence_cards: list[OffenceCard] = Field(default_factory=list)
     disclaimer: str = (
         "This is general legal information generated from statute text, not legal advice. "
         "Consult a qualified advocate for your situation."

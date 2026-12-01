@@ -87,9 +87,15 @@ class ActConfig(BaseModel):
     replaced_by: str | None = None
 
 
+class OffenceScheduleConfig(BaseModel):
+    source_act: str  # act whose PDF contains the schedule
+    target_act: str  # act whose sections the schedule classifies
+
+
 class CorpusConfig(BaseModel):
     name: str
     mapping_file: str | None = None
+    offence_schedule: OffenceScheduleConfig | None = None
     acts: list[ActConfig]
     legacy_acts: list[ActConfig] = []
 

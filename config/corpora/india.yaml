@@ -3,6 +3,11 @@
 # Adding a new jurisdiction = writing another file like this one. No code changes needed.
 name: india
 mapping_file: data/mappings/ipc_to_bns.csv
+# Offence classification table (cognizable / bailable / court) lives in the BNSS First Schedule
+# and describes offences in the BNS.
+offence_schedule:
+  source_act: BNSS
+  target_act: BNS
 
 acts:
   - code: BNS

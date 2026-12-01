@@ -139,3 +139,92 @@ def test_hinglish_question_end_to_end(retriever, router, settings):
     assert ans.citations[0].key == "BNS s.5"
     assert "Hinglish" in llm.calls[1][0]  # answer-language instruction in system prompt
     assert "query_rewrite" in ans.latency_ms
+
+
+# ------------------------------------------------------------------ offence cards
+
+from legal_copilot.features.offence_cards import (  # noqa: E402
+    OffenceCardIndex,
+    cards_from_rows,
+    cards_from_text,
+)
+
+# Synthetic rows in the First Schedule's column layout (values are illustrative only).
+ROWS = [
+    [
+        "Section",
+        "Offence",
+        "Punishment",
+        "Cognizable or non-cognizable",
+        "Bailable or non-bailable",
+        "By what court triable",
+    ],
+    ["1", "2", "3", "4", "5", "6"],
+    [
+        "4",
+        "Murder.",
+        "Death or imprisonment for life",
+        "Cognizable.",
+        "Non-bailable.",
+        "Court of Session.",
+    ],
+    [
+        "6(2)",
+        "Theft.",
+        "Imprisonment for 3 years, or fine,",
+        "Cognizable.",
+        "Non-bailable.",
+        "Any Magistrate.",
+    ],
+    [None, "", "or both.", "", "", ""],
+    [
+        "5",
+        "Dowry death.",
+        "Imprisonment for not less than 7 years",
+        "Cognizable.",
+        "Non-bailable.",
+        "Court of Session.",
+    ],
+]
+
+
+def test_cards_from_rows_merges_continuations_and_skips_headers():
+    cards = cards_from_rows(ROWS)
+    assert [c.section for c in cards] == ["4", "6(2)", "5"]
+    theft = cards[1]
+    assert theft.base_section == "6"
+    assert theft.punishment.endswith("or both")
+    assert theft.cognizable is True and theft.bailable is False
+    assert theft.triable_by == "Any Magistrate"
+    assert "Non-bailable" in theft.summary
+
+
+def test_cards_from_text_fallback():
+    text = """THE FIRST SCHEDULE
+4 Murder. Death or imprisonment for life. Cognizable. Non-bailable. Court of Session.
+7 Simple hurt. Imprisonment for 1 year, or fine. Non-cognizable. Bailable.
+Any Magistrate."""
+    cards = cards_from_text(text)
+    assert [(c.section, c.cognizable, c.bailable) for c in cards] == [
+        ("4", True, False),
+        ("7", False, True),
+    ]
+    assert cards[0].offence == "Murder" and cards[0].punishment.startswith("Death")
+
+
+def test_card_index_roundtrip(tmp_path):
+    idx = OffenceCardIndex(cards_from_rows(ROWS))
+    assert [c.section for c in idx.for_section("6(2)")] == ["6(2)"]
+    idx.save(tmp_path / "cards.jsonl")
+    assert len(OffenceCardIndex.load(tmp_path / "cards.jsonl")) == 3
+    assert len(OffenceCardIndex.load(tmp_path / "missing.jsonl")) == 0
+
+
+def test_pipeline_attaches_offence_card(retriever, router, settings):
+    cards = OffenceCardIndex(cards_from_rows(ROWS))
+    llm = FakeLLM("Theft is non-bailable [BNS s.6].")
+    p = CopilotPipeline(retriever, router, llm, settings, offence_cards=cards)
+    ans = p.ask("Is theft bailable? IPC 379")
+    assert [c.section for c in ans.offence_cards] == ["6(2)"]
+    assert "[Classification per BNSS First Schedule]" in llm.calls[0][1]
+    assert ans.status == AnswerStatus.ANSWERED

@@ -11,6 +11,7 @@ import logging
 import time
 
 from legal_copilot.config import load_corpus, load_settings
+from legal_copilot.features.offence_cards import OffenceCardIndex, extract_cards_from_pdf
 from legal_copilot.ingest.chunker import chunk_act, unit_count
 from legal_copilot.ingest.pdf_parser import load_act
 from legal_copilot.models import Chunk
@@ -73,6 +74,13 @@ def main() -> None:
         build_seconds=round(time.perf_counter() - t0, 1),
     )
     out = settings.path(settings.index_dir) / corpus.name
+    sched = corpus.offence_schedule
+    if sched and (src := corpus.act(sched.source_act)) and settings.path(src.file).exists():
+        cards = OffenceCardIndex(extract_cards_from_pdf(settings.path(src.file)))
+        out.mkdir(parents=True, exist_ok=True)
+        cards.save(out / "offence_cards.jsonl")
+        meta["offence_cards"] = len(cards)
+        logger.info("Offence cards: %d rows from %s First Schedule", len(cards), src.code)
     VectorStore(chunks, embeddings).save(out, meta)
     logger.info("Saved %d chunks to %s in %.1fs", len(chunks), out, meta["build_seconds"])
 
