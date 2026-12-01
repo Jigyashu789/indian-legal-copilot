@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel
@@ -22,6 +22,7 @@ class EmbeddingSettings(BaseModel):
 
 
 class RetrievalSettings(BaseModel):
+    mode: Literal["hybrid", "bm25", "dense"] = "hybrid"
     bm25_top_k: int = 30
     dense_top_k: int = 30
     rrf_k: int = 60
@@ -48,6 +49,17 @@ class GenerationSettings(BaseModel):
     strict_citations: bool = True
 
 
+class EvalSettings(BaseModel):
+    # USD per 1M tokens for your provider/model; 0 on free tiers (tokens are still reported).
+    input_cost_per_1m: float = 0.0
+    output_cost_per_1m: float = 0.0
+    judge_model: str | None = None  # defaults to llm.model
+    # Closed-book baselines: each entry overrides llm settings, e.g.
+    #   {name: gemini-flash, base_url: ..., model: gemini-2.5-flash, api_key_env: GEMINI_API_KEY}
+    # Empty -> the copilot's own model without retrieval (cleanest with/without comparison).
+    baselines: list[dict[str, Any]] = []
+
+
 class Settings(BaseModel):
     corpus: str = "config/corpora/india.yaml"
     index_dir: str = "data/index"
@@ -56,6 +68,7 @@ class Settings(BaseModel):
     reranker: RerankerSettings = RerankerSettings()
     llm: LLMSettings = LLMSettings()
     generation: GenerationSettings = GenerationSettings()
+    eval: EvalSettings = EvalSettings()
 
     def path(self, value: str) -> Path:
         """Resolve a config path relative to the project root."""

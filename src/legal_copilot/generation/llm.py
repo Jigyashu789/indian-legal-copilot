@@ -28,6 +28,8 @@ class OpenAICompatibleClient:
         self.client = OpenAI(
             base_url=settings.base_url, api_key=api_key, timeout=settings.timeout_s
         )
+        # Token counts of the most recent call; read by the pipeline for cost tracking.
+        self.last_usage: dict[str, int] = {}
 
     def complete(self, system: str, user: str) -> str:
         last_err: Exception | None = None
@@ -42,6 +44,11 @@ class OpenAICompatibleClient:
                         {"role": "user", "content": user},
                     ],
                 )
+                usage = getattr(resp, "usage", None)
+                self.last_usage = {
+                    "prompt_tokens": getattr(usage, "prompt_tokens", 0) or 0,
+                    "completion_tokens": getattr(usage, "completion_tokens", 0) or 0,
+                }
                 return resp.choices[0].message.content or ""
             except Exception as err:  # rate limits / transient network errors
                 last_err = err

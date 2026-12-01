@@ -60,14 +60,18 @@ class HybridRetriever:
             pinned_ids.extend(self._by_ref.get((ref.act_code, ref.number), []))
         pinned_set = set(pinned_ids)
 
-        bm25_hits = self.bm25.top_k(query, s.bm25_top_k)
-        dense_hits = self.store.search(self.embedder.embed_query(query), s.dense_top_k)
+        # mode lets the eval harness run ablations: bm25-only, dense-only, hybrid.
+        bm25_hits = self.bm25.top_k(query, s.bm25_top_k) if s.mode != "dense" else []
+        dense_hits = (
+            self.store.search(self.embedder.embed_query(query), s.dense_top_k)
+            if s.mode != "bm25"
+            else []
+        )
         bm25_rank = {i: r for r, (i, _) in enumerate(bm25_hits, start=1)}
         dense_rank = {i: r for r, (i, _) in enumerate(dense_hits, start=1)}
 
-        fused = reciprocal_rank_fusion(
-            [[i for i, _ in bm25_hits], [i for i, _ in dense_hits]], k=s.rrf_k
-        )
+        rankings = [[i for i, _ in hits] for hits in (bm25_hits, dense_hits) if hits]
+        fused = reciprocal_rank_fusion(rankings, k=s.rrf_k)
         candidates = [(i, sc) for i, sc in fused if i not in pinned_set][: s.fused_top_k]
 
         rerank_scores: dict[int, float] = {}

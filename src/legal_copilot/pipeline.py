@@ -62,16 +62,21 @@ class CopilotPipeline:
             SYSTEM_PROMPT, build_user_prompt(question, result.chunks, route.mappings)
         )
         timings["generation"] = (time.perf_counter() - t1) * 1000
+        usage = dict(getattr(self.llm, "last_usage", None) or {})
 
         if INSUFFICIENT in raw:
-            return refuse()
+            ans = refuse()
+            ans.usage = usage
+            return ans
 
         report = validate_citations(raw, result.chunks)
         status = AnswerStatus.ANSWERED
         if not report.valid:
             if self.settings.generation.strict_citations:
                 logger.info("Refusing: answer had no valid citations (invalid=%s)", report.invalid)
-                return refuse()
+                ans = refuse()
+                ans.usage = usage
+                return ans
             status = AnswerStatus.UNGROUNDED
 
         timings["total"] = (time.perf_counter() - t0) * 1000
@@ -84,10 +89,20 @@ class CopilotPipeline:
             mappings=route.mappings,
             retrieved=result.chunks,
             latency_ms=timings,
+            usage=usage,
         )
 
 
-def build_pipeline(settings: Settings | None = None) -> CopilotPipeline:
+class NullLLM:
+    """Placeholder for retrieval-only runs (no API key needed)."""
+
+    last_usage: dict[str, int] = {}
+
+    def complete(self, system: str, user: str) -> str:
+        raise RuntimeError("LLM disabled (built with with_llm=False)")
+
+
+def build_pipeline(settings: Settings | None = None, with_llm: bool = True) -> CopilotPipeline:
     """Wire up the production pipeline (loads models; call once at startup)."""
     from legal_copilot.generation.llm import OpenAICompatibleClient
     from legal_copilot.retrieval.dense import SentenceTransformerEmbedder, VectorStore
@@ -104,4 +119,5 @@ def build_pipeline(settings: Settings | None = None) -> CopilotPipeline:
     retriever = HybridRetriever(store, embedder, settings.retrieval, reranker, settings.reranker)
     mapping_path = settings.path(corpus.mapping_file) if corpus.mapping_file else None
     router = QueryRouter(corpus, load_mappings(mapping_path))
-    return CopilotPipeline(retriever, router, OpenAICompatibleClient(settings.llm), settings)
+    llm = OpenAICompatibleClient(settings.llm) if with_llm else NullLLM()
+    return CopilotPipeline(retriever, router, llm, settings)

@@ -1,0 +1,18 @@
+# Quality gate used by `runner --fail-under`. Start loose; tighten after the first real baseline
+# so that regressions fail CI but normal noise doesn't.
+retrieval:
+  min:
+    hit@5: 0.75
+    mrr: 0.55
+  max:
+    false_refusal_rate: 0.20
+
+rag:
+  min:
+    correct_citation_rate: 0.70
+    citation_precision: 0.95
+    faithfulness: 0.80
+  max:
+    unsafe_answer_rate: 0.15
+    false_refusal_rate: 0.20
+    latency_p95_ms: 10000

@@ -73,6 +73,7 @@ class Answer(BaseModel):
     mappings: list[SectionMapping] = Field(default_factory=list)
     retrieved: list[RetrievedChunk] = Field(default_factory=list)
     latency_ms: dict[str, float] = Field(default_factory=dict)
+    usage: dict[str, int] = Field(default_factory=dict)  # LLM token counts
     disclaimer: str = (
         "This is general legal information generated from statute text, not legal advice. "
         "Consult a qualified advocate for your situation."
