@@ -1,0 +1,37 @@
+name: Eval gate
+
+# Retrieval-quality regression test with the REAL models and index (no LLM calls, no API key).
+# Fails the PR if hit@5 / MRR / false-refusal cross the thresholds in config/eval_thresholds.yaml.
+on:
+  pull_request:
+    paths: ["src/**", "config/**", "data/index/**", "eval/dataset.jsonl"]
+  workflow_dispatch:
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check inputs exist
+        id: check
+        run: |
+          if ls data/index/*/chunks.jsonl >/dev/null 2>&1 && [ -f eval/dataset.jsonl ]; then
+            echo "ready=true" >> $GITHUB_OUTPUT
+          else
+            echo "Index or eval/dataset.jsonl missing; skipping." >> $GITHUB_STEP_SUMMARY
+          fi
+      - uses: actions/setup-python@v5
+        if: steps.check.outputs.ready == 'true'
+        with:
+          python-version: "3.11"
+          cache: pip
+      - if: steps.check.outputs.ready == 'true'
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -e ".[ml]"
+      - if: steps.check.outputs.ready == 'true'
+        run: |
+          python -m legal_copilot.eval.runner --mode retrieval --out eval/results/ci \
+            --fail-under config/eval_thresholds.yaml
+          cat eval/results/ci/report.md >> $GITHUB_STEP_SUMMARY

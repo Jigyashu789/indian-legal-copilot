@@ -13,6 +13,9 @@ acts:
   - code: BNS
     name: Bharatiya Nyaya Sanhita, 2023
     file: data/raw/india/bns_2023.pdf
+    url:
+      - https://www.indiacode.nic.in/bitstream/123456789/20062/1/a202345.pdf
+      - https://indiacode.gov.in/bitstream/123456789/20062/1/a202345.pdf
     unit: section
     expected_units: 358
     aliases: ["bharatiya nyaya sanhita", "nyaya sanhita"]
@@ -20,6 +23,9 @@ acts:
   - code: BNSS
     name: Bharatiya Nagarik Suraksha Sanhita, 2023
     file: data/raw/india/bnss_2023.pdf
+    url:
+      - https://www.indiacode.nic.in/bitstream/123456789/20099/3/A2023-46.pdf
+      - https://indiacode.gov.in/bitstream/123456789/20099/3/A2023-46.pdf
     unit: section
     expected_units: 531
     aliases: ["bharatiya nagarik suraksha sanhita", "nagarik suraksha sanhita"]
@@ -27,6 +33,9 @@ acts:
   - code: BSA
     name: Bharatiya Sakshya Adhiniyam, 2023
     file: data/raw/india/bsa_2023.pdf
+    url:
+      - https://www.indiacode.nic.in/bitstream/123456789/20063/1/aa202347.pdf
+      - https://indiacode.gov.in/bitstream/123456789/20063/1/aa202347.pdf
     unit: section
     expected_units: 170
     aliases: ["bharatiya sakshya adhiniyam", "sakshya adhiniyam"]

@@ -85,6 +85,7 @@ class ActConfig(BaseModel):
     expected_units: int | None = None
     aliases: list[str] = []
     replaced_by: str | None = None
+    url: str | list[str] | None = None  # download source(s), tried in order
 
 
 class OffenceScheduleConfig(BaseModel):

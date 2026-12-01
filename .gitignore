@@ -9,6 +9,6 @@ venv/
 .cache/
 .DS_Store
 
-# Source PDFs are downloaded from India Code, not committed.
-data/raw/**/*.pdf
+# Statute PDFs (public government works) MAY be committed under data/raw/ so the
+# build-index workflow can use them when automated downloads are blocked.
 # The built index (data/index/) IS committed so the deployed app starts without rebuilding.

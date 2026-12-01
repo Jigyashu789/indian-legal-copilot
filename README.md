@@ -1,133 +1,186 @@
 # ⚖️ Indian Legal Copilot
 
-**Grounded question answering over Indian criminal law and the Constitution.** It uses hybrid retrieval, gives every claim a citation that is checked against the retrieved text, maps old IPC/CrPC/Evidence Act section numbers to the new codes, and refuses instead of guessing when the evidence is weak.
+**A verifiable, measured assistant for India's 2024 criminal-law transition.** It answers questions from the text of the BNS, BNSS, BSA and the Constitution, cites every claim and checks those citations against what it retrieved, converts old IPC/CrPC/Evidence Act references in real documents, and refuses instead of guessing.
 
-> **Live demo:** _coming soon_ · **Status:** v0.1 (core pipeline). Evaluation harness in progress.
+> **Live demo:** _coming soon_ · **Results:** _see [Evaluation](#evaluation): filled after the first benchmark run_
 
 ---
 
-## Why this project
+## Why not just ask ChatGPT, Gemini or Claude?
 
-In July 2024 India replaced its three core criminal laws: the **IPC → Bharatiya Nyaya Sanhita (BNS)**, the **CrPC → Bharatiya Nagarik Suraksha Sanhita (BNSS)** and the **Evidence Act → Bharatiya Sakshya Adhiniyam (BSA)**. Lawyers, students and police still think in old section numbers ("IPC 420"), and generic chatbots often make up section numbers.
+In July 2024 the **IPC → BNS**, **CrPC → BNSS** and **Evidence Act → BSA** changes renumbered almost every provision. General assistants learned the law from decades of IPC-era text, so they tend to:
 
-This copilot:
+| Problem with general chatbots | What this project does instead |
+|---|---|
+| Cite **outdated** IPC/CrPC numbers, or mix old and new | Router + official mapping table pin the **current** provision into the context |
+| **Invent** section numbers | Every citation is checked against the retrieved statute text; invalid ones are dropped, and answers with none are refused |
+| Can't show **where** an answer comes from | Each answer links to the exact section text, with the version date of that text |
+| Get **bailable / cognizable** wrong | Read from the BNSS First Schedule table, not generated |
+| Answer questions, but don't handle **documents** | Converts a whole FIR or chargesheet in one pass, deterministically |
+| Accuracy is a **feeling** | Benchmarked: same questions, copilot vs. the same LLM without retrieval ([Evaluation](#evaluation)) |
 
-- **Resolves old section numbers.** "IPC 302 is now which section?" pins the mapped BNS section into the context and shows the mapping.
-- **Cites everything.** Answers use keys like `[BNS s.103]`. Every citation is checked against the retrieved chunks, and made-up citations are dropped.
-- **Refuses when unsure.** If the reranker's best score is below a threshold, or the model finds the context insufficient, the copilot declines instead of guessing.
-- **Is corpus-pluggable.** Adding a jurisdiction (for example, the EU AI Act) means adding one YAML file. No code changes.
+And it doesn't compete with those assistants: it exposes an **MCP server**, so Claude, Cursor or any agent can call it for verified Indian-law lookups.
+
+## Features
+
+| | Feature | How |
+|---|---|---|
+| 💬 | **Grounded Q&A** with checked citations | Hybrid retrieval → rerank → LLM → citation validator → refusal policy |
+| 📄 | **FIR / document converter** | Finds every reference, including FIR lists like `u/s 302/34 IPC` or `sections 323, 504 and 506 IPC`, maps each to BNS/BNSS/BSA, and annotates the text in place |
+| 🔀 | **Old vs new comparison** | Word-level diff of e.g. IPC 420 vs BNS 318, with changes to penalties and numbers highlighted (no LLM) |
+| 🗂️ | **Offence fact cards** | Punishment, cognizable, bailable and trial court, parsed from the BNSS First Schedule and attached to answers |
+| 🇮🇳 | **Hindi & Hinglish** | `चोरी की सज़ा क्या है?` or `chori ki saza kya hai?` → language detection → LLM query rewrite into English legal terms → answer in the user's language. The router understands `धारा` / `dhara` and `अनुच्छेद` / `anuchhed` |
+| 🔌 | **MCP server** | 5 tools usable from Claude Desktop, Cursor and other MCP clients |
+| 📅 | **Version awareness** | The `[As on …]` date is parsed from each India Code PDF and shown with every answer |
+| 🔒 | **Fully local mode** | `make local` runs the LLM through Ollama, so documents never leave your machine |
+| 📊 | **Evaluation harness** | Benchmark vs. general LLMs, retrieval ablations, LLM-as-judge, refusal calibration, CI quality gate |
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    Q[Question] --> R[Query router<br/>regex refs + IPC→BNS map]
-    Q --> B[BM25<br/>lexical]
-    Q --> D[Dense<br/>bge-small embeddings]
-    B --> F[Reciprocal Rank Fusion]
-    D --> F
-    F --> X[Cross-encoder rerank<br/>MiniLM]
-    R -- pinned sections --> C[Context builder]
-    X --> G{Best score ≥ threshold?}
+    Q[Question<br/>EN / HI / Hinglish] --> LANG[Language detect<br/>+ query rewrite]
+    LANG --> R[Router<br/>refs, FIR lists, धारा]
+    R -- old code --> MAP[(IPC→BNS<br/>mapping)]
+    LANG --> B[BM25]
+    LANG --> D[Dense<br/>bge-small]
+    B & D --> F[RRF fusion] --> X[Cross-encoder<br/>rerank]
+    X --> G{score ≥<br/>calibrated threshold?}
     G -- no --> REF[Refuse]
+    MAP -- pinned sections --> C[Context]
     G -- yes --> C
-    C --> L[LLM<br/>any OpenAI-compatible API]
-    L --> V[Citation validator]
-    V -- no valid citations --> REF
-    V --> A[Answer + sources + latency]
+    OC[(Offence cards<br/>BNSS Sch. I)] --> C
+    C --> L[LLM<br/>Groq / Gemini / Ollama] --> V[Citation validator]
+    V -- none valid --> REF
+    V --> A[Answer + sources<br/>+ cards + as-on date]
 ```
 
 | Stage | Choice | Why |
 |---|---|---|
-| Parsing | Section-aware chunker over India Code PDFs | One chunk = one citable section. Footnotes and the "Arrangement of Sections" table are filtered out. A coverage check compares parsed sections against the known count (BNS 358, BNSS 531, BSA 170). |
-| Lexical search | BM25, implemented directly (~50 lines) | Exact legal terms ("dowry death", "cognizable") matter. |
-| Dense search | `BAAI/bge-small-en-v1.5`, NumPy cosine | ~3k chunks: exact search takes <5 ms, so no vector DB is needed yet. |
-| Fusion | Reciprocal Rank Fusion (k=60) | Merges rankings without calibrating scores. |
-| Reranking | `cross-encoder/ms-marco-MiniLM-L-6-v2` | Precision at the top of the context, plus a signal for refusing. |
-| Generation | Any OpenAI-compatible endpoint (Groq, Gemini, Ollama) | Free tiers, no vendor lock-in. |
-| Guardrails | Citation validation + strict mode + refusal | Measurable groundedness. |
+| Parsing | Section-aware chunker over India Code PDFs | One chunk = one citable section. Footnotes and the arrangement table are filtered out. A coverage check compares parsed counts against the official totals (BNS 358, BNSS 531, BSA 170). |
+| Lexical | BM25, written from scratch | Exact legal terms matter ("cognizable", "dowry death"). |
+| Dense | `BAAI/bge-small-en-v1.5`, NumPy cosine | ~3k chunks: exact search takes <5 ms, so no vector DB is needed yet. |
+| Fusion / rerank | RRF (k=60) → `ms-marco-MiniLM-L-6-v2` | Merges rankings without score calibration. The reranker score also drives refusal. |
+| Generation | Any OpenAI-compatible endpoint | Free tiers, no lock-in, local via Ollama. |
+| Guardrails | Citation validation, strict mode, calibrated refusal | Groundedness you can measure. |
 
-## Results
+## Evaluation
 
-_Filled in by the evaluation harness (stage 2): retrieval Recall@k / MRR, citation precision, faithfulness, refusal accuracy, p50/p95 latency, cost per query._
+The eval set is built so labels are **correct by construction**:
+
+- **semantic:** an LLM reads one section and writes a question it answers, without naming the section.
+- **direct_lookup:** template questions that name a section.
+- **legacy_mapping:** questions generated from the IPC→BNS table.
+- **out_of_scope:** 20 hand-written questions the corpus can't answer (tax, visas, other Acts), to test refusal.
+
+```bash
+make dataset         # generate eval/dataset.jsonl (then review it)
+make eval            # retrieval metrics + quality gate (no API calls)
+make eval-ablation   # bm25 vs dense vs hybrid vs +rerank vs +router
+make eval-compare    # copilot vs closed-book LLMs, with LLM-as-judge
+python -m legal_copilot.eval.calibrate eval/results/<run>/results.jsonl   # refusal threshold
+```
+
+**Metrics:**
+- **Retrieval:** hit@1/3/5 and MRR.
+- **Citations:** correct-citation rate, citation precision, and (closed-book) the share of *outdated* and *nonexistent* citations.
+- **Answer quality:** faithfulness and correctness (LLM-as-judge).
+- **Refusal:** refusal recall, unsafe-answer rate and false-refusal rate.
+- **Cost:** p50/p95 latency, tokens and cost per query.
+
+### Results
+
+_To be filled from `eval/results/*/report.md` after the first full run._
+
+| Metric | Copilot | Same LLM, no retrieval |
+|---|---|---|
+| Correct citation rate | – | – |
+| Outdated (IPC/CrPC) citations | – | – |
+| Nonexistent citations | – | – |
+| Unsafe answer rate (out-of-scope) | – | – |
 
 ## Quickstart
 
 ```bash
-git clone https://github.com/<you>/indian-legal-copilot && cd indian-legal-copilot
+git clone https://github.com/Jigyashu789/indian-legal-copilot && cd indian-legal-copilot
 python -m venv .venv && source .venv/bin/activate
-make install                      # pip install -e ".[all,dev]"
+make install
 cp .env.example .env              # add a free Groq or Gemini key
+python -m legal_copilot.ingest.fetch   # download statute PDFs (see note below)
+make index                        # parse, embed, extract offence cards
+make ui                           # http://localhost:8501
 ```
 
-**1. Get the statutes.** Download these PDFs from [India Code](https://www.indiacode.nic.in) and save them under `data/raw/india/` with these names:
+**PDFs:** India Code sometimes blocks automated downloads. If `fetch` fails, download these in a browser from [indiacode.gov.in](https://www.indiacode.gov.in) and save them as `data/raw/india/bns_2023.pdf`, `bnss_2023.pdf` and `bsa_2023.pdf`. Add `constitution.pdf`, plus `ipc_1860.pdf`, `crpc_1973.pdf` and `iea_1872.pdf` for the old-vs-new comparison. Or commit them to the repo and run the **Build index** workflow from the Actions tab: it builds and commits the index for you.
 
-| File | Act |
-|---|---|
-| `bns_2023.pdf` | Bharatiya Nyaya Sanhita, 2023 |
-| `bnss_2023.pdf` | Bharatiya Nagarik Suraksha Sanhita, 2023 |
-| `bsa_2023.pdf` | Bharatiya Sakshya Adhiniyam, 2023 |
-| `constitution.pdf` | Constitution of India |
-| `ipc_1860.pdf`, `crpc_1973.pdf`, `iea_1872.pdf` | _(optional)_ repealed codes, for "what changed" questions |
+### API
 
-**2. Build the index** (CPU, a few minutes):
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | `/ask` | Grounded answer with citations, mappings, offence cards |
+| POST | `/convert` | Convert IPC/CrPC/IEA references in a document |
+| GET | `/compare/{act}/{n}` | Old vs new provision diff |
+| GET | `/offences/{n}` | BNSS First Schedule classification of a BNS offence |
+| GET | `/sections/{act}/{n}` | Full text of a provision |
+
+`make api`, then open http://localhost:8000/docs
+
+### MCP (use it from Claude Desktop / Cursor)
+
+```json
+{ "mcpServers": { "indian-law": {
+    "command": "python", "args": ["-m", "legal_copilot.mcp_server"],
+    "env": { "LLM_API_KEY": "..." } } } }
+```
+
+Tools: `ask_indian_law`, `lookup_section`, `convert_old_sections`, `compare_old_and_new`, `offence_classification`.
+
+### Fully local
 
 ```bash
-make index
-# INFO BNS: 358 sections, 412 chunks (expected 358, coverage 100%)
+ollama pull llama3.1:8b && make local
 ```
 
-**3. Run it:**
+## Data notes
 
-```bash
-make ui     # Streamlit at http://localhost:8501
-make api    # FastAPI at http://localhost:8000/docs
-```
-
-```bash
-curl -X POST localhost:8000/ask -H 'content-type: application/json' \
-  -d '{"question": "IPC 420 is now which section and what is the punishment?"}'
-```
-
-## IPC → BNS mapping
-
-The mapping lives in `data/mappings/ipc_to_bns.csv`. The seed rows are marked `verified=false`, and the UI shows a warning badge for them until each row is checked against the official comparative table published by the Ministry of Home Affairs.
+- **Mapping table** (`data/mappings/ipc_to_bns.csv`): the seed rows are marked `verified=false`, and the UI shows a warning until each row is checked against the official comparative table published by the Ministry of Home Affairs. Coverage of the converter grows with this table.
+- **Offence cards** are parsed from the BNSS First Schedule table. The parser keeps the raw cells for transparency.
 
 ## Project structure
 
 ```
 src/legal_copilot/
-  ingest/       pdf_parser.py, chunker.py, build_index.py
-  retrieval/    bm25.py, dense.py, fusion.py, reranker.py, router.py, hybrid.py
-  generation/   llm.py, prompts.py, citations.py
-  pipeline.py   route → retrieve → generate → validate
-  api/main.py   FastAPI
-app/            Streamlit UI
-config/         settings.yaml + corpora/*.yaml
-tests/          synthetic fixtures + fake models: runs in <1 s, no downloads
+  ingest/      fetch, pdf_parser, chunker, build_index
+  retrieval/   bm25, dense, fusion, reranker, router, hybrid
+  generation/  llm, prompts, citations
+  features/    convert, compare, offence_cards, language, lookup
+  eval/        generate, metrics, judge, closed_book, runner, calibrate
+  pipeline.py  service.py  mcp_server.py  api/main.py
+app/           Streamlit UI (Ask · Convert · Old vs new · Offence card)
+.github/       CI (lint + tests), Build index, Eval gate
 ```
 
 ## Testing
 
 ```bash
-make test   # 23 tests: parsing, BM25, RRF, router, refusal, citation validation, API
-make lint
+make test    # 60+ tests on synthetic fixtures and fake models: <1 s, no downloads
 ```
 
-CI (GitHub Actions) runs lint and tests on Python 3.10 and 3.12 for every push.
+CI runs lint and tests on Python 3.10 and 3.12. The **Eval gate** workflow runs retrieval metrics with the real models on pull requests and fails if quality drops below `config/eval_thresholds.yaml`.
 
 ## Roadmap
 
-- [x] Section-aware ingestion, hybrid retrieval, reranking, IPC→BNS router
-- [x] Citation validation and refusal policy, FastAPI + Streamlit, Docker, CI
-- [ ] **Stage 2:** evaluation set (~150 Q&A pairs), Ragas/LLM-as-judge metrics, calibrated refusal threshold
-- [ ] Langfuse tracing, response caching
+- [x] Hybrid retrieval, reranking, citation validation, refusal
+- [x] Eval harness, closed-book benchmark, ablations, CI gate
+- [x] FIR converter, old-vs-new diff, offence cards, Hindi/Hinglish, MCP, local mode
+- [ ] Full official IPC→BNS / CrPC→BNSS / IEA→BSA mapping tables
+- [ ] First benchmark run + results table
 - [ ] Deploy to Hugging Face Spaces
-- [ ] EU AI Act corpus (multi-jurisdiction)
+- [ ] Langfuse tracing · EU AI Act corpus (multi-jurisdiction)
 
 ## Disclaimer
 
-This tool gives general information drawn from statute text. It is **not legal advice**. Statutes are amended, and case law is not covered.
+This tool gives general information drawn from statute text. It is **not legal advice**. Case law is not covered.
 
 ## License
 
