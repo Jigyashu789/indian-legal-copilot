@@ -24,7 +24,7 @@ legal-copilot-mcp = "legal_copilot.mcp_server:main"
 ml = ["sentence-transformers>=3.0"]
 llm = ["openai>=1.40"]
 api = ["fastapi>=0.110", "uvicorn[standard]>=0.29"]
-ui = ["streamlit>=1.35"]
+ui = ["streamlit>=1.35", "gradio>=4.40"]
 mcp = ["mcp>=1.2"]
 pdf = ["pdfplumber>=0.11"]
 all = ["legal-copilot[ml,llm,api,ui,mcp,pdf]"]
