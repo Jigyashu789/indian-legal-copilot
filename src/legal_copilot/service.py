@@ -18,8 +18,38 @@ class CopilotService:
         self.sections = SectionIndex(pipeline.retriever.store.chunks)
 
     # -- Q&A ---------------------------------------------------------------------------
+    @property
+    def llm_available(self) -> bool:
+        from legal_copilot.pipeline import NullLLM
+
+        return not isinstance(self.pipeline.llm, NullLLM)
+
     def ask(self, question: str) -> Answer:
         return self.pipeline.ask(question)
+
+    def search(self, question: str) -> dict:
+        """Retrieval only (no LLM): the most relevant sections, with old-to-new mappings.
+        Used when no LLM key is configured or the LLM provider fails."""
+        prepared = self.pipeline.prepare_query(question)
+        route = self.pipeline.router.route(f"{question}\n{prepared.search_query}")
+        res = self.pipeline.retriever.retrieve(prepared.search_query, pinned=route.pinned)
+        seen: dict[str, dict] = {}
+        for rc in res.chunks:
+            c = rc.chunk
+            if c.citation_key not in seen:
+                sec = self.sections.get(c.act_code, c.number)
+                seen[c.citation_key] = {
+                    "key": c.citation_key,
+                    "act": c.act_name,
+                    "title": c.title,
+                    "text": sec.text if sec else c.text,
+                    "pinned": rc.pinned,
+                }
+        return {
+            "sufficient": res.sufficient,
+            "sections": list(seen.values()),
+            "mappings": [m.model_dump() for m in route.mappings],
+        }
 
     # -- exact lookup --------------------------------------------------------------------
     def section(self, act_code: str, number: str) -> dict | None:

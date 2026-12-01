@@ -57,3 +57,11 @@ def test_mcp_public_signature_hides_service():
 
     sig = inspect.signature(mcp_server._public(mcp_server.lookup_section))
     assert list(sig.parameters) == ["act", "number"]
+
+
+def test_search_without_llm(service):
+    res = service.search("IPC 302 punishment")
+    pinned = [x["key"] for x in res["sections"] if x["pinned"]]
+    assert pinned == ["IPC s.302", "BNS s.4"]  # old text and its replacement
+    assert res["mappings"][0]["new_section"] == "4"
+    assert service.llm_available

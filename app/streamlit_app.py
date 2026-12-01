@@ -28,7 +28,27 @@ YES_NO = {True: "Yes", False: "No", None: "–"}
 
 @st.cache_resource(show_spinner="Loading models and index…")
 def get_service() -> CopilotService:
-    return CopilotService(build_pipeline())
+    try:
+        return CopilotService(build_pipeline())
+    except RuntimeError:  # no LLM key configured: everything except generated answers works
+        return CopilotService(build_pipeline(with_llm=False))
+
+
+def show_search(question: str, note: str) -> None:
+    res = get_service().search(question)
+    st.info(note, icon="🔎")
+    if not res["sufficient"]:
+        st.warning("No sufficiently relevant provision found in the indexed statutes.")
+        return
+    for m in res["mappings"]:
+        st.markdown(
+            f"**{m['old_act']} s.{m['old_section']} → {m['new_act']} "
+            f"s.{m['new_section']}** · {m['subject']}"
+        )
+    for sec in res["sections"][:4]:
+        with st.expander(f"{sec['key']} — {sec['title']}", expanded=sec["pinned"]):
+            st.caption(sec["act"])
+            st.write(sec["text"])
 
 
 st.title("⚖️ Indian Legal Copilot")
@@ -54,8 +74,23 @@ ask_tab, convert_tab, compare_tab, offence_tab = st.tabs(
 with ask_tab:
     question = st.text_area("Your question (English, हिन्दी or Hinglish)", key="q", height=90)
     if st.button("Ask", type="primary", disabled=not question.strip()):
-        with st.spinner("Searching statutes…"):
-            ans = get_service().ask(question)
+        if not get_service().llm_available:
+            show_search(
+                question,
+                "Answer generation is off (no LLM key configured). "
+                "Showing the most relevant provisions instead.",
+            )
+            st.stop()
+        try:
+            with st.spinner("Searching statutes…"):
+                ans = get_service().ask(question)
+        except Exception:
+            show_search(
+                question,
+                "The language model is unavailable right now (rate limit or "
+                "network). Showing the most relevant provisions instead.",
+            )
+            st.stop()
 
         for m in ans.mappings:
             badge = "✅ verified" if m.verified else "⚠️ unverified mapping"
