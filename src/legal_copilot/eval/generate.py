@@ -169,6 +169,8 @@ def main() -> None:
     parser.add_argument("--n-semantic", type=int, default=100)
     parser.add_argument("--n-direct", type=int, default=25)
     parser.add_argument("--out-of-scope", default="eval/out_of_scope.jsonl")
+    parser.add_argument("--manual", default="eval/manual.jsonl", help="hand-written items")
+    parser.add_argument("--no-llm", action="store_true", help="skip LLM-written questions")
     parser.add_argument("--out", default="eval/dataset.jsonl")
     parser.add_argument("--verified-mappings-only", action="store_true")
     parser.add_argument("--seed", type=int, default=42)
@@ -182,7 +184,10 @@ def main() -> None:
     current_acts = {a.code for a in corpus.acts}  # don't ask about repealed codes
     chunks = [c for c in store.chunks if c.act_code in current_acts]
 
-    items = semantic_items(chunks, OpenAICompatibleClient(settings.llm), args.n_semantic, rng)
+    items = []
+    if not args.no_llm and args.n_semantic:
+        llm = OpenAICompatibleClient(settings.llm)
+        items += semantic_items(chunks, llm, args.n_semantic, rng)
     items += direct_lookup_items(chunks, args.n_direct, rng)
     mapping_path = settings.path(corpus.mapping_file) if corpus.mapping_file else None
     items += mapping_items(
@@ -190,9 +195,10 @@ def main() -> None:
         {c.citation_key for c in store.chunks},
         args.verified_mappings_only,
     )
-    oos_path = settings.path(args.out_of_scope)
-    if oos_path.exists():
-        items += load_dataset(oos_path)
+    for extra in (args.manual, args.out_of_scope):
+        path = settings.path(extra)
+        if path.exists():
+            items += load_dataset(path)
 
     items = assign_ids_and_dedupe(items)
     out = settings.path(args.out)

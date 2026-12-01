@@ -28,7 +28,9 @@ jobs:
       - name: Fetch statute PDFs
         run: python -m legal_copilot.ingest.fetch
       - name: Build index
-        run: python -m legal_copilot.ingest.build_index 2>&1 | tee build.log
+        run: |
+          set -o pipefail
+          python -m legal_copilot.ingest.build_index 2>&1 | tee build.log
       - name: Summary
         run: |
           echo '### Index build' >> $GITHUB_STEP_SUMMARY

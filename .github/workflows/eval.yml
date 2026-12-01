@@ -1,16 +1,23 @@
-name: Eval gate
+name: Eval
 
-# Retrieval-quality regression test with the REAL models and index (no LLM calls, no API key).
-# Fails the PR if hit@5 / MRR / false-refusal cross the thresholds in config/eval_thresholds.yaml.
+# Retrieval benchmark with the REAL models and index (no LLM calls, no API key needed).
+# - Pull requests: quality gate against config/eval_thresholds.yaml (fails on regression).
+# - Manual run / push to main: ablation report committed to eval/reports/.
 on:
   pull_request:
-    paths: ["src/**", "config/**", "data/index/**", "eval/dataset.jsonl"]
+    paths: ["src/**", "config/**", "data/index/**", "eval/*.jsonl"]
+  push:
+    branches: [main]
+    paths: ["src/legal_copilot/retrieval/**", "config/**", "data/index/**", "eval/*.jsonl"]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   eval:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - name: Check inputs exist
@@ -30,8 +37,31 @@ jobs:
         run: |
           pip install torch --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[ml]"
-      - if: steps.check.outputs.ready == 'true'
+      - name: Quality gate
+        if: steps.check.outputs.ready == 'true'
+        # On main we still want the report even if the gate fails; on PRs it must block.
+        continue-on-error: ${{ github.event_name != 'pull_request' }}
         run: |
-          python -m legal_copilot.eval.runner --mode retrieval --out eval/results/ci \
+          python -m legal_copilot.eval.runner --mode retrieval --out eval/results/gate \
             --fail-under config/eval_thresholds.yaml
-          cat eval/results/ci/report.md >> $GITHUB_STEP_SUMMARY
+          cat eval/results/gate/report.md >> $GITHUB_STEP_SUMMARY
+      - name: Ablation + calibration report
+        if: steps.check.outputs.ready == 'true' && github.event_name != 'pull_request'
+        run: |
+          set -o pipefail
+          python -m legal_copilot.eval.runner --mode ablation --out eval/results/ablation
+          python -m legal_copilot.eval.calibrate eval/results/gate/results.jsonl \
+            | tee eval/results/calibration.md
+          mkdir -p eval/reports
+          cp eval/results/gate/report.md eval/reports/retrieval.md
+          cp eval/results/ablation/report.md eval/reports/ablation.md
+          cp eval/results/calibration.md eval/reports/calibration.md
+          cat eval/reports/ablation.md >> $GITHUB_STEP_SUMMARY
+      - name: Commit reports
+        if: steps.check.outputs.ready == 'true' && github.event_name != 'pull_request'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add eval/reports
+          git diff --cached --quiet || git commit -m "Update eval reports [skip ci]"
+          git push
