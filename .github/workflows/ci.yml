@@ -18,7 +18,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
       # Tests use fake models, so heavy ML deps are not installed in CI.
-      - run: pip install -e ".[dev,api]"
+      - run: pip install -e ".[dev,api,pdf]"
       - run: ruff check src tests app
       - run: ruff format --check src tests app
       - run: pytest -q

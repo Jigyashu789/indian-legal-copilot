@@ -228,3 +228,57 @@ def test_pipeline_attaches_offence_card(retriever, router, settings):
     assert [c.section for c in ans.offence_cards] == ["6(2)"]
     assert "[Classification per BNSS First Schedule]" in llm.calls[0][1]
     assert ans.status == AnswerStatus.ANSWERED
+
+
+def _w(x, top, text):
+    return {"x0": x, "top": top, "text": text}
+
+
+def test_rows_from_words_column_layout():
+    from legal_copilot.features.offence_cards import _rows_from_words
+
+    edges = [72, 108, 225, 324, 387, 459]
+    words = [
+        # column-number row must be skipped
+        _w(87, 74, "1"),
+        _w(164, 74, "2"),
+        _w(272, 74, "3"),
+        _w(353, 74, "4"),
+        _w(421, 74, "5"),
+        _w(498, 74, "6"),
+        # row with the section number 1pt lower than the rest, page shifted right by ~9pt
+        _w(84, 128, "74"),
+        _w(117, 127, "Assault"),
+        _w(234, 127, "Imprisonment"),
+        _w(333, 127, "C"),
+        _w(340, 127, "o"),
+        _w(346, 127, "g"),
+        _w(352, 127, "nizable."),
+        _w(396, 127, "Non-bailable."),
+        _w(468, 127, "Any"),
+        _w(490, 127, "Magistrate."),
+        _w(117, 140, "on woman."),
+        _w(234, 140, "for 1 year."),
+    ]
+    rows = _rows_from_words([words], edges)
+    assert len(rows) == 1
+    sec, offence, punishment, cog, bail, court = rows[0]
+    assert sec == "74" and offence == "Assault on woman."
+    assert punishment == "Imprisonment for 1 year."
+    cards = cards_from_rows(rows)
+    assert cards[0].cognizable is True and cards[0].bailable is False
+
+
+@pytest.mark.parametrize(
+    "cell,expected",
+    [
+        ("C o g nizable.", True),
+        ("N o n - cognizable.", False),
+        ("Cognizable.", True),
+        ("According as offence abetted is cognizable or non-cognizable.", None),
+    ],
+)
+def test_tri_state_classification(cell, expected):
+    from legal_copilot.features.offence_cards import _COG, _tri
+
+    assert _tri(_COG, cell) is expected

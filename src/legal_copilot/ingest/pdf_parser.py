@@ -42,12 +42,26 @@ def strip_front_matter(text: str) -> str:
     The table lists every section title without a body, which would otherwise be
     parsed as hundreds of empty sections.
     """
-    for pattern in (_ENACTING_FORMULA, _CONSTITUTION_START):
-        match = pattern.search(text)
-        if match:
-            return text[match.start() :]
-    logger.warning("No enacting formula found; keeping full text")
-    return text
+    # Earliest marker wins: an amendment Act quoted in an appendix also says "BE it enacted".
+    starts = [m.start() for p in (_ENACTING_FORMULA, _CONSTITUTION_START) if (m := p.search(text))]
+    if not starts:
+        logger.warning("No enacting formula found; keeping full text")
+        return text
+    return text[min(starts) :]
+
+
+# "THE FIRST SCHEDULE" (India Code acts) or "1[FIRST SCHEDULE" (Constitution, with footnote marker)
+_SCHEDULE_HEADING = re.compile(
+    r"^\s*(?:\d{1,2}\[)?(?:THE\s+)?(?:FIRST\s+)?SCHEDULE\s*$", re.MULTILINE
+)
+
+
+def strip_schedules(text: str) -> str:
+    """Cut the body at the first schedule heading; otherwise the last section would swallow
+    the schedules (the BNSS First Schedule alone is ~100 pages). Schedules that matter, like
+    the offence classification table, are parsed separately from the PDF."""
+    m = _SCHEDULE_HEADING.search(text)
+    return text[: m.start()] if m else text
 
 
 _AS_ON = re.compile(r"\[\s*As\s+on\s+(?:the\s+)?([^\]]{4,40}?)\s*\]", re.IGNORECASE)
@@ -62,7 +76,7 @@ def extract_as_on(text: str) -> str | None:
 def load_act(pdf_path: str | Path) -> tuple[str, str | None]:
     """Return (enacted text, as-on date)."""
     raw = normalize(extract_text(pdf_path))
-    return strip_front_matter(raw), extract_as_on(raw)
+    return strip_schedules(strip_front_matter(raw)), extract_as_on(raw)
 
 
 def load_act_text(pdf_path: str | Path) -> str:

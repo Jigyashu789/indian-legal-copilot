@@ -36,6 +36,7 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+markers = ["slow: parses the full BNSS First Schedule (~15 s)"]
 
 [tool.ruff]
 line-length = 100

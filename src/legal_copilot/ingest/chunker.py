@@ -21,7 +21,13 @@ from legal_copilot.models import Chunk
 
 # "103. Punishment for murder.—(1) Whoever..."  /  "21A. Right to education.—The State..."
 SECTION_HEADING = re.compile(
-    r"^(?P<num>\d{1,3}[A-Z]{0,3})\.\s+(?P<title>[A-Z][^\n]{1,250}?)\.?\s*[—–]+\s*(?P<rest>.*)$",
+    # Titles can wrap onto up to two more lines before the "—" that ends them.
+    # Optional amendment footnote marker before the number: "2[21A. Right to education.—"
+    r"^[ \t]*(?:\d{1,2}\[)?(?P<num>\d{1,3}[A-Z]{0,3})\.(?:\s*[—–]\s*|\s*)"
+    # Optional footnote marker before the title: "334. 3 [Reservation of seats ...]"
+    r"(?:\d{1,2}\s*)?\[?\s*"
+    r"(?P<title>[A-Z](?:[^\n—–]|\n(?!\s*\d{1,3}[A-Z]{0,3}\.\s)){1,300}?)\.?\s*[—–]+\s*"
+    r"(?P<rest>.*)$",
     re.MULTILINE,
 )
 CHAPTER_HEADING = re.compile(r"^(CHAPTER|PART)\s+([IVXLC]+[A-Z]?)\b\.?\s*$", re.MULTILINE)
@@ -64,7 +70,7 @@ def _find_headings(text: str) -> list[_Heading]:
                 start=m.start(),
                 body_start=m.start("rest"),
                 number=m.group("num"),
-                title=m.group("title").strip().rstrip("."),
+                title=re.sub(r"\s+", " ", m.group("title")).strip().rstrip(".] ").strip(),
             )
         )
         last_num = num

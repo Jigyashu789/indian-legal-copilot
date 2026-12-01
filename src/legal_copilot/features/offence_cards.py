@@ -65,10 +65,16 @@ def _clean(s: str | None) -> str:
 
 
 def _tri(pattern: re.Pattern, text: str) -> bool | None:
-    m = pattern.search(text)
-    if not m:
-        return None
-    return not m.group(1).lower().replace(" ", "").replace("-", "").startswith("non")
+    """Classify a cell by how it STARTS, ignoring spaces (the PDF letter-spaces words:
+    'C o g nizable.', 'N o n - cognizable.'). Cells like 'According as offence abetted is
+    cognizable or non-cognizable' don't start with the keyword and stay None (it depends)."""
+    word = "cognizable" if "cogn" in pattern.pattern else "bailable"
+    flat = re.sub(r"[\s.\-–—]+", "", text).lower()
+    if flat.startswith("non" + word):
+        return False
+    if flat.startswith(word):
+        return True
+    return None
 
 
 def cards_from_rows(rows: Iterable[list[str | None]]) -> list[OffenceCard]:
@@ -84,7 +90,15 @@ def cards_from_rows(rows: Iterable[list[str | None]]) -> list[OffenceCard]:
             merged[-1] = [f"{a} {b}".strip() for a, b in zip(merged[-1], cells, strict=True)]
     cards = []
     for sec, offence, punishment, cog, bail, court in merged:
-        if not (_COG.search(cog) or _BAIL.search(bail)):
+        # A classification word can spill into the neighbouring column when columns are
+        # tight ("Imprisonment for Cognizable 3 years"); recover it from there.
+        if _tri(_COG, cog) is None and (m := _COG.search(punishment)):
+            cog, punishment = m.group(0), _clean(punishment.replace(m.group(0), " "))
+        if not _BAIL.search(bail) and (m := _BAIL.search(cog)) and _COG.search(cog):
+            bail = m.group(0)
+        court = _clean(" ".join(dict.fromkeys(_clean(x) for x in court.split(". ") if x)))
+        flat = re.sub(r"\s+", "", f"{cog}{bail}").lower()
+        if not ("cogniz" in flat or "bailable" in flat or "accordingas" in flat):
             continue  # header row, column-number row ("1 2 3 4 5 6") or junk
         sec = re.sub(r"\s+", "", sec)
         cards.append(
@@ -152,29 +166,101 @@ def _card_from_blob(section: str, blob: str) -> OffenceCard | None:
     )
 
 
+def _column_edges(words: list[dict], n_cols: int = 6) -> list[float]:
+    """Left edges of the table columns: text is left-aligned, so the x0 values of words pile
+    up at each column's left edge. Take the n strongest, well-separated peaks."""
+    from collections import Counter
+
+    hist = Counter(round(w["x0"] / 3) * 3 for w in words)
+    peaks: list[float] = []
+    for x, _ in hist.most_common():
+        if all(abs(x - p) > 25 for p in peaks):
+            peaks.append(x)
+        if len(peaks) == n_cols:
+            break
+    return sorted(peaks)
+
+
+def _rows_from_words(
+    pages_words: list[list[dict]], edges: list[float] | list[list[float]]
+) -> list[list[str]]:
+    """Assign words to columns by x position; a new row starts when column 1 holds a
+    section number. Lines are grouped by their vertical position."""
+    rows: list[list[str]] = []
+    skipping = False
+    per_page = edges and isinstance(edges[0], list)
+    for page_idx, words in enumerate(pages_words):
+        page_edges = edges[page_idx] if per_page else edges
+        # Group into visual lines by proximity (cells of one row can differ by 1-2 pt).
+        lines: list[list[dict]] = []
+        for w in sorted(words, key=lambda w: w["top"]):
+            if lines and abs(w["top"] - lines[-1][0]["top"]) <= 3.5:
+                lines[-1].append(w)
+            else:
+                lines.append([w])
+        for line in lines:
+            cells = [""] * len(page_edges)
+            for w in sorted(line, key=lambda w: w["x0"]):
+                col = max((i for i, e in enumerate(page_edges) if w["x0"] >= e - 4), default=0)
+                cells[col] = f"{cells[col]} {w['text']}".strip()
+            if cells[0] == "1" and cells[1].startswith("2"):
+                skipping = True  # the "1 2 3 4 5 6" column-number row: not an offence
+            elif cells[0] and _SECTION.match(cells[0]):
+                rows.append(cells)
+                skipping = False
+            elif rows and not cells[0] and not skipping:
+                rows[-1] = [f"{a} {b}".strip() for a, b in zip(rows[-1], cells, strict=True)]
+    return rows
+
+
+def _despace(s: str) -> str:
+    """'C o g nizable' -> 'Cognizable' (the PDF letter-spaces some words)."""
+    return re.sub(r"(?<=\b\w) (?=\w\b)", "", s).replace("N o n -", "Non-")
+
+
 def extract_cards_from_pdf(pdf_path: str | Path) -> list[OffenceCard]:
     import pdfplumber
 
-    rows: list[list[str | None]] = []
+    pages_words: list[list[dict]] = []
     text_pages: list[str] = []
     in_schedule = False
     with pdfplumber.open(str(pdf_path)) as pdf:
         for page in pdf.pages:
             text = page.extract_text() or ""
-            if not in_schedule and _SCHEDULE_START.search(text):
+            if not in_schedule and _SCHEDULE_START.search(text) and "CLASSIFICATION" in text:
                 in_schedule = True
             if not in_schedule:
                 continue
-            if _SCHEDULE_END.search(text) and rows:
-                break
+            end = _SCHEDULE_END.search(text)
+            words = page.extract_words(keep_blank_chars=False, use_text_flow=False)
+            # Drop the running header/footer (page numbers etc.).
+            words = [w for w in words if 40 < w["top"] < page.height - 45]
+            # Isolated page numbers near the bottom ("180"). Header lines and the
+            # "1 2 3 4 5 6" column-number row need no special handling: they carry no
+            # classification and are dropped by cards_from_rows.
+            words = [w for w in words if not (w["text"].isdigit() and w["top"] > page.height - 90)]
+            if end:
+                end_top = next((w["top"] for w in words if w["text"].startswith("II.")), None)
+                if end_top is not None:
+                    words = [w for w in words if w["top"] < end_top - 1]
+            pages_words.append(words)
             text_pages.append(text)
-            for table in page.extract_tables():
-                rows.extend(table)
+            if end:
+                break
+    # Document-wide column edges. Pages are sometimes shifted a few points to the RIGHT;
+    # since a word is assigned to the right-most edge it has passed, a rightward shift never
+    # moves it into the wrong column, so one set of (left-most) edges is the robust choice.
+    global_edges = _column_edges([w for ws in pages_words for w in ws])
+    edges = global_edges
+    rows = _rows_from_words(pages_words, edges)
+    rows = [[*r[:3], _despace(r[3]), _despace(r[4]), _despace(r[5])] for r in rows]
     cards = cards_from_rows(rows)
-    if len(cards) < 50:  # table detection failed; use the text fallback
-        logger.warning("Table extraction found %d cards; falling back to text parsing", len(cards))
+    if len(cards) < 50:  # layout not recognised; fall back to flat text
+        logger.warning("Column parsing found %d cards; falling back to text parsing", len(cards))
         cards = cards_from_text("\n".join(text_pages)) or cards
-    logger.info("Extracted %d offence cards from %s", len(cards), pdf_path)
+    logger.info(
+        "Extracted %d offence cards from %s (column edges %s)", len(cards), pdf_path, global_edges
+    )
     return cards
 
 
