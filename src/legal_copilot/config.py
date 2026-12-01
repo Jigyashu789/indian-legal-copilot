@@ -1,0 +1,126 @@
+"""Settings loaded from YAML with environment-variable overrides.
+
+Override any key with LC_<SECTION>__<KEY>, e.g. ``LC_RERANKER__ENABLED=false``.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import Any
+
+import yaml
+from pydantic import BaseModel
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+
+class EmbeddingSettings(BaseModel):
+    model: str = "BAAI/bge-small-en-v1.5"
+    query_prefix: str = ""
+    batch_size: int = 32
+
+
+class RetrievalSettings(BaseModel):
+    bm25_top_k: int = 30
+    dense_top_k: int = 30
+    rrf_k: int = 60
+    fused_top_k: int = 20
+    final_top_k: int = 6
+
+
+class RerankerSettings(BaseModel):
+    enabled: bool = True
+    model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+    min_score: float = -3.0
+
+
+class LLMSettings(BaseModel):
+    base_url: str = "https://api.groq.com/openai/v1"
+    model: str = "llama-3.3-70b-versatile"
+    api_key_env: str = "LLM_API_KEY"
+    temperature: float = 0.0
+    max_tokens: int = 700
+    timeout_s: float = 60
+
+
+class GenerationSettings(BaseModel):
+    strict_citations: bool = True
+
+
+class Settings(BaseModel):
+    corpus: str = "config/corpora/india.yaml"
+    index_dir: str = "data/index"
+    embedding: EmbeddingSettings = EmbeddingSettings()
+    retrieval: RetrievalSettings = RetrievalSettings()
+    reranker: RerankerSettings = RerankerSettings()
+    llm: LLMSettings = LLMSettings()
+    generation: GenerationSettings = GenerationSettings()
+
+    def path(self, value: str) -> Path:
+        """Resolve a config path relative to the project root."""
+        p = Path(value)
+        return p if p.is_absolute() else PROJECT_ROOT / p
+
+
+class ActConfig(BaseModel):
+    code: str
+    name: str
+    file: str
+    unit: str = "section"
+    expected_units: int | None = None
+    aliases: list[str] = []
+    replaced_by: str | None = None
+
+
+class CorpusConfig(BaseModel):
+    name: str
+    mapping_file: str | None = None
+    acts: list[ActConfig]
+    legacy_acts: list[ActConfig] = []
+
+    @property
+    def all_acts(self) -> list[ActConfig]:
+        return self.acts + self.legacy_acts
+
+    def act(self, code: str) -> ActConfig | None:
+        return next((a for a in self.all_acts if a.code == code.upper()), None)
+
+
+def _apply_env_overrides(data: dict[str, Any], prefix: str = "LC_") -> dict[str, Any]:
+    for key, value in os.environ.items():
+        if not key.startswith(prefix):
+            continue
+        parts = key[len(prefix) :].lower().split("__")
+        node = data
+        for part in parts[:-1]:
+            node = node.setdefault(part, {})
+        node[parts[-1]] = value  # pydantic coerces "false" -> False, "0.5" -> 0.5
+    return data
+
+
+def load_dotenv(path: Path = PROJECT_ROOT / ".env") -> None:
+    """Minimal .env loader (KEY=VALUE lines); real env vars take precedence."""
+    if not path.exists():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            key, value = line.split("=", 1)
+            os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
+
+
+def load_settings(path: str | Path | None = None) -> Settings:
+    load_dotenv()
+    path = Path(path) if path else PROJECT_ROOT / "config" / "settings.yaml"
+    data: dict[str, Any] = {}
+    if path.exists():
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    return Settings(**_apply_env_overrides(data))
+
+
+def load_corpus(path: str | Path) -> CorpusConfig:
+    p = Path(path)
+    if not p.is_absolute():
+        p = PROJECT_ROOT / p
+    return CorpusConfig(**yaml.safe_load(p.read_text(encoding="utf-8")))

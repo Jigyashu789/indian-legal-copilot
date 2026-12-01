@@ -1,0 +1,57 @@
+# Indian legal corpus. Download the official PDFs from India Code
+# (https://www.indiacode.nic.in) and save them under data/raw/india/ with these file names.
+# Adding a new jurisdiction = writing another file like this one. No code changes needed.
+name: india
+mapping_file: data/mappings/ipc_to_bns.csv
+
+acts:
+  - code: BNS
+    name: Bharatiya Nyaya Sanhita, 2023
+    file: data/raw/india/bns_2023.pdf
+    unit: section
+    expected_units: 358
+    aliases: ["bharatiya nyaya sanhita", "nyaya sanhita"]
+
+  - code: BNSS
+    name: Bharatiya Nagarik Suraksha Sanhita, 2023
+    file: data/raw/india/bnss_2023.pdf
+    unit: section
+    expected_units: 531
+    aliases: ["bharatiya nagarik suraksha sanhita", "nagarik suraksha sanhita"]
+
+  - code: BSA
+    name: Bharatiya Sakshya Adhiniyam, 2023
+    file: data/raw/india/bsa_2023.pdf
+    unit: section
+    expected_units: 170
+    aliases: ["bharatiya sakshya adhiniyam", "sakshya adhiniyam"]
+
+  - code: COI
+    name: Constitution of India
+    file: data/raw/india/constitution.pdf
+    unit: article
+    aliases: ["constitution", "constitution of india"]
+
+# Repealed codes. Optional: include them to answer "what changed?" questions.
+# Their section numbers are also recognised by the router through the mapping file.
+legacy_acts:
+  - code: IPC
+    name: Indian Penal Code, 1860
+    file: data/raw/india/ipc_1860.pdf
+    unit: section
+    aliases: ["indian penal code", "penal code"]
+    replaced_by: BNS
+
+  - code: CRPC
+    name: Code of Criminal Procedure, 1973
+    file: data/raw/india/crpc_1973.pdf
+    unit: section
+    aliases: ["code of criminal procedure", "crpc", "cr.p.c"]
+    replaced_by: BNSS
+
+  - code: IEA
+    name: Indian Evidence Act, 1872
+    file: data/raw/india/iea_1872.pdf
+    unit: section
+    aliases: ["indian evidence act", "evidence act"]
+    replaced_by: BSA
