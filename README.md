@@ -2,7 +2,7 @@
 
 **A verifiable, measured assistant for India's 2024 criminal-law transition.** It answers questions from the text of the BNS, BNSS, BSA and the Constitution, cites every claim and checks those citations against what it retrieved, converts old IPC/CrPC/Evidence Act references in real documents, and refuses instead of guessing.
 
-> **Live demo:** _coming soon_ · **Results:** _see [Evaluation](#evaluation): filled after the first benchmark run_
+> **Live demo:** _coming soon_ · **Retrieval:** correct section in top 5 for 100% of 93 answerable test questions, top 1 for 92.5% · **Refusal:** 95% of out-of-scope questions declined ([details](#results))
 
 ---
 
@@ -90,14 +90,35 @@ python -m legal_copilot.eval.calibrate eval/results/<run>/results.jsonl   # refu
 
 ### Results
 
-_To be filled from `eval/results/*/report.md` after the first full run._
+Measured in GitHub Actions on the real index (1,688 chunks from BNS, BNSS, BSA and the Constitution) with the real models, on **113 questions**:
 
-| Metric | Copilot | Same LLM, no retrieval |
-|---|---|---|
-| Correct citation rate | – | – |
-| Outdated (IPC/CrPC) citations | – | – |
-| Nonexistent citations | – | – |
-| Unsafe answer rate (out-of-scope) | – | – |
+- 52 hand-written situation questions that never name a section,
+- 30 direct section lookups,
+- 11 old-code (IPC) questions,
+- 20 out-of-scope questions.
+
+Reports: [`eval/reports/`](eval/reports).
+
+**Ablation: what each component adds**
+
+| | BM25 | Dense | Hybrid (RRF) | + Rerank | + Router (full) |
+|---|---|---|---|---|---|
+| Hit@1 | 48.4% | 44.1% | 46.2% | 55.9% | **92.5%** |
+| Hit@5 | 63.4% | 54.8% | 59.1% | 69.9% | **100%** |
+| MRR | 0.542 | 0.485 | 0.514 | 0.619 | **0.954** |
+| Out-of-scope refused | 0% | 0% | 0% | 90% | 90% → **95%** after calibration |
+| Answerable wrongly refused | 0% | 0% | 0% | 8.6% | **1.9%** |
+
+**On the hardest slice** (52 situation questions such as *"Someone grabs a woman's gold chain and runs away. Which offence?"* → BNS s.304):
+- BM25 alone: Hit@1 75.0%, MRR 0.819.
+- Full system: **Hit@1 86.5%, Hit@5 100%, MRR 0.918**.
+
+The router takes old-code and direct questions (e.g. *"IPC 420 is now which section?"*) from 0–37% to 100%. That is exactly the gap general chatbots fall into.
+
+**Honest caveats:**
+- The test set is small (113 items), and the refusal threshold was calibrated on it, so the refusal numbers are optimistic.
+- Reranking costs ~2.4 s per query on a CI CPU.
+- Answer-level metrics (faithfulness, correct-citation rate) and the closed-book comparison against general LLMs need an LLM API key: run `make eval-compare`.
 
 ## Quickstart
 
@@ -174,7 +195,8 @@ CI runs lint and tests on Python 3.10 and 3.12. The **Eval gate** workflow runs 
 - [x] Eval harness, closed-book benchmark, ablations, CI gate
 - [x] FIR converter, old-vs-new diff, offence cards, Hindi/Hinglish, MCP, local mode
 - [ ] Full official IPC→BNS / CrPC→BNSS / IEA→BSA mapping tables
-- [ ] First benchmark run + results table
+- [x] First retrieval benchmark (real models, real index) + calibrated refusal
+- [ ] Answer-level benchmark vs closed-book LLMs (needs API key)
 - [ ] Deploy to Hugging Face Spaces
 - [ ] Langfuse tracing · EU AI Act corpus (multi-jurisdiction)
 

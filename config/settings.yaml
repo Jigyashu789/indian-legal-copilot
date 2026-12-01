@@ -18,9 +18,9 @@ retrieval:
 reranker:
   enabled: true
   model: cross-encoder/ms-marco-MiniLM-L-6-v2   # ~90 MB, CPU friendly
-  # Below this best-chunk score we refuse instead of guessing.
-  # Calibrated later on the eval set (stage 2).
-  min_score: -3.0
+  # Below this best-chunk score we refuse instead of guessing. Calibrated on the eval set
+  # (eval/reports/calibration.md): 95% of out-of-scope questions refused, 1.9% false refusals.
+  min_score: -2.0
 
 llm:
   # Any OpenAI-compatible endpoint works: Groq, Gemini (OpenAI mode), OpenRouter, Ollama.
