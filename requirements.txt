@@ -1,0 +1,13 @@
+# Used by Streamlit Community Cloud (and `pip install -r requirements.txt`).
+# CPU-only PyTorch keeps the install ~1.5 GB smaller and fits free-tier memory.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch
+sentence-transformers>=3.0
+openai>=1.40
+pdfplumber>=0.11
+pypdf>=4.0
+pydantic>=2.5
+pyyaml>=6.0
+numpy
+streamlit>=1.35
+-e .
