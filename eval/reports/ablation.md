@@ -1,6 +1,6 @@
 # Evaluation report
 
-- Date: 20261201-135550
+- Date: 20261203-050638
 - Dataset: `eval/dataset.jsonl` (113 items)
 - Mode: ablation
 
@@ -13,11 +13,11 @@
 | hit@3 | 60.2% | 50.5% | 54.8% | 68.8% | 98.9% |
 | hit@5 | 63.4% | 54.8% | 59.1% | 69.9% | 100.0% |
 | mrr | 0.542 | 0.485 | 0.514 | 0.619 | 0.954 |
-| refusal_recall | 0.0% | 0.0% | 0.0% | 90.0% | 90.0% |
-| unsafe_answer_rate | 100.0% | 100.0% | 100.0% | 10.0% | 10.0% |
-| false_refusal_rate | 0.0% | 0.0% | 0.0% | 8.6% | 1.1% |
-| latency_p50_ms | 2 | 42 | 50 | 2349 | 2339 |
-| latency_p95_ms | 2 | 56 | 68 | 2429 | 2389 |
+| refusal_recall | 0.0% | 0.0% | 0.0% | 95.0% | 95.0% |
+| unsafe_answer_rate | 100.0% | 100.0% | 100.0% | 5.0% | 5.0% |
+| false_refusal_rate | 0.0% | 0.0% | 0.0% | 11.8% | 1.1% |
+| latency_p50_ms | 1 | 36 | 42 | 1875 | 1868 |
+| latency_p95_ms | 2 | 56 | 60 | 1920 | 1891 |
 
 ## By category: bm25
 
@@ -31,8 +31,8 @@
 | refusal_recall | – | – | – | 0.0% |
 | unsafe_answer_rate | – | – | – | 100.0% |
 | false_refusal_rate | 0.0% | 0.0% | 0.0% | – |
-| latency_p50_ms | 2 | 2 | 2 | 1 |
-| latency_p95_ms | 2 | 2 | 3 | 2 |
+| latency_p50_ms | 1 | 2 | 1 | 1 |
+| latency_p95_ms | 2 | 2 | 2 | 1 |
 
 ## By category: dense
 
@@ -46,8 +46,8 @@
 | refusal_recall | – | – | – | 0.0% |
 | unsafe_answer_rate | – | – | – | 100.0% |
 | false_refusal_rate | 0.0% | 0.0% | 0.0% | – |
-| latency_p50_ms | 44 | 42 | 29 | 47 |
-| latency_p95_ms | 112 | 49 | 54 | 50 |
+| latency_p50_ms | 24 | 30 | 45 | 24 |
+| latency_p95_ms | 85 | 48 | 56 | 37 |
 
 ## By category: hybrid (RRF)
 
@@ -61,8 +61,8 @@
 | refusal_recall | – | – | – | 0.0% |
 | unsafe_answer_rate | – | – | – | 100.0% |
 | false_refusal_rate | 0.0% | 0.0% | 0.0% | – |
-| latency_p50_ms | 51 | 53 | 53 | 47 |
-| latency_p95_ms | 56 | 56 | 81 | 54 |
+| latency_p50_ms | 44 | 42 | 42 | 39 |
+| latency_p95_ms | 60 | 54 | 52 | 48 |
 
 ## By category: + rerank
 
@@ -73,11 +73,11 @@
 | hit@3 | 43.3% | 0.0% | 98.1% | – |
 | hit@5 | 43.3% | 0.0% | 100.0% | – |
 | mrr | 0.328 | 0.000 | 0.918 | – |
-| refusal_recall | – | – | – | 90.0% |
-| unsafe_answer_rate | – | – | – | 10.0% |
-| false_refusal_rate | 0.0% | 63.6% | 1.9% | – |
-| latency_p50_ms | 2352 | 2370 | 2348 | 2343 |
-| latency_p95_ms | 2413 | 2475 | 2426 | 2362 |
+| refusal_recall | – | – | – | 95.0% |
+| unsafe_answer_rate | – | – | – | 5.0% |
+| false_refusal_rate | 0.0% | 90.9% | 1.9% | – |
+| latency_p50_ms | 1874 | 1879 | 1875 | 1882 |
+| latency_p95_ms | 1901 | 1929 | 1898 | 1923 |
 
 ## By category: + router
 
@@ -88,8 +88,8 @@
 | hit@3 | 100.0% | 100.0% | 98.1% | – |
 | hit@5 | 100.0% | 100.0% | 100.0% | – |
 | mrr | 1.000 | 1.000 | 0.918 | – |
-| refusal_recall | – | – | – | 90.0% |
-| unsafe_answer_rate | – | – | – | 10.0% |
+| refusal_recall | – | – | – | 95.0% |
+| unsafe_answer_rate | – | – | – | 5.0% |
 | false_refusal_rate | 0.0% | 0.0% | 1.9% | – |
-| latency_p50_ms | 2339 | 2344 | 2339 | 2338 |
-| latency_p95_ms | 2389 | 2386 | 2391 | 2353 |
+| latency_p50_ms | 1874 | 1864 | 1867 | 1863 |
+| latency_p95_ms | 1888 | 1903 | 1890 | 1888 |
