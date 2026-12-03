@@ -35,10 +35,14 @@ class OpenAICompatibleClient:
         last_err: Exception | None = None
         for attempt in range(self.max_retries):
             try:
+                extra = None
+                if self.settings.disable_thinking:
+                    extra = {"thinking": {"type": "disabled"}}
                 resp = self.client.chat.completions.create(
                     model=self.settings.model,
                     temperature=self.settings.temperature,
                     max_tokens=self.settings.max_tokens,
+                    extra_body=extra,
                     messages=[
                         {"role": "system", "content": system},
                         {"role": "user", "content": user},

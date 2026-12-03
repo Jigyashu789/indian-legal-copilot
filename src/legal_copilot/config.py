@@ -41,8 +41,11 @@ class LLMSettings(BaseModel):
     model: str = "llama-3.3-70b-versatile"
     api_key_env: str = "LLM_API_KEY"
     temperature: float = 0.0
-    max_tokens: int = 700
+    max_tokens: int = 1000
     timeout_s: float = 60
+    # Reasoning models (GLM-4.x Flash, Qwen3, DeepSeek-R1...) can spend the token budget on
+    # hidden "thinking". True sends {"thinking": {"type": "disabled"}} (Z.ai / GLM API).
+    disable_thinking: bool = False
 
 
 class GenerationSettings(BaseModel):
