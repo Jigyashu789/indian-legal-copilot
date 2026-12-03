@@ -2,7 +2,7 @@
 
 **A verifiable, measured assistant for India's 2024 criminal-law transition.** It answers questions from the text of the BNS, BNSS, BSA and the Constitution, cites every claim and checks those citations against what it retrieved, converts old IPC/CrPC/Evidence Act references in real documents, and refuses instead of guessing.
 
-> **Live demo:** _coming soon_ · **Retrieval:** correct section in top 5 for 100% of 93 answerable test questions, top 1 for 92.5% · **Refusal:** 95% of out-of-scope questions declined ([details](#results))
+> **Live demo:** [indian-legal-copilot.streamlit.app](https://indian-legal-copilot.streamlit.app) · **Retrieval:** correct section in top 5 for 100% of 93 answerable test questions, top 1 for 92.5% · **Refusal:** 95% of out-of-scope questions declined ([details](#results))
 
 ---
 
@@ -197,7 +197,7 @@ CI runs lint and tests on Python 3.10 and 3.12. The **Eval gate** workflow runs 
 - [ ] Full official IPC→BNS / CrPC→BNSS / IEA→BSA mapping tables
 - [x] First retrieval benchmark (real models, real index) + calibrated refusal
 - [ ] Answer-level benchmark vs closed-book LLMs (needs API key)
-- [ ] Deploy to Hugging Face Spaces
+- [x] Live deployment on Streamlit Community Cloud
 - [ ] Langfuse tracing · EU AI Act corpus (multi-jurisdiction)
 
 ## Disclaimer

@@ -46,6 +46,13 @@ def show_search(question: str, note: str) -> None:
             f"s.{m['new_section']}** · {m['subject']}"
         )
     for sec in res["sections"][:4]:
+        if sec["key"].startswith("BNS s."):
+            for card in get_service().offence(sec["key"].split(".", 1)[1])[:2]:
+                cols = st.columns(4)
+                cols[0].metric("Offence", f"BNS {card['section']}")
+                cols[1].metric("Cognizable", YES_NO[card["cognizable"]])
+                cols[2].metric("Bailable", YES_NO[card["bailable"]])
+                cols[3].metric("Triable by", card["triable_by"])
         with st.expander(f"{sec['key']} — {sec['title']}", expanded=sec["pinned"]):
             st.caption(sec["act"])
             st.write(sec["text"])
@@ -66,6 +73,61 @@ with st.sidebar:
     show_debug = st.toggle("Show retrieval details", value=False)
     st.info("General legal information from statute text, not legal advice.", icon="ℹ️")
 
+
+def render_answer(ans) -> None:
+    for m in ans.mappings:
+        badge = "✅ verified" if m.verified else "⚠️ unverified mapping"
+        st.markdown(
+            f"**{m.old_act} s.{m.old_section} → {m.new_act} s.{m.new_section}** · "
+            f"{m.subject} · _{badge}_"
+        )
+    if ans.status == AnswerStatus.REFUSED:
+        st.warning(ans.answer)
+    else:
+        if ans.status == AnswerStatus.UNGROUNDED:
+            st.error("The model's answer had no valid citations. Treat with caution.")
+        st.markdown(ans.answer)
+
+    for card in ans.offence_cards:
+        cols = st.columns(4)
+        cols[0].metric("Offence", f"BNS {card.section}")
+        cols[1].metric("Cognizable", YES_NO[card.cognizable])
+        cols[2].metric("Bailable", YES_NO[card.bailable])
+        cols[3].metric("Triable by", card.triable_by)
+
+    if ans.citations:
+        st.subheader("Sources")
+        for c in ans.citations:
+            with st.expander(f"{c.key} — {c.title}"):
+                st.caption(c.act_name)
+                st.write(c.snippet)
+    if ans.invalid_citations:
+        st.caption(
+            "Dropped citations not in the retrieved text: " + ", ".join(ans.invalid_citations)
+        )
+    versions = ", ".join(f"{k} as on {v}" for k, v in ans.as_on.items())
+    st.caption(
+        " · ".join(f"{k}: {v:.0f} ms" for k, v in ans.latency_ms.items())
+        + (f" · Text version: {versions}" if versions else "")
+        + f" · {ans.disclaimer}"
+    )
+    if show_debug:
+        st.dataframe(
+            [
+                {
+                    "key": r.chunk.citation_key,
+                    "title": r.chunk.title,
+                    "pinned": r.pinned,
+                    "bm25_rank": r.bm25_rank,
+                    "dense_rank": r.dense_rank,
+                    "rerank": None if r.rerank_score is None else round(r.rerank_score, 2),
+                }
+                for r in ans.retrieved
+            ],
+            use_container_width=True,
+        )
+
+
 ask_tab, convert_tab, compare_tab, offence_tab = st.tabs(
     ["💬 Ask", "📄 Convert a document", "🔀 Old vs new", "🗂️ Offence card"]
 )
@@ -74,75 +136,26 @@ ask_tab, convert_tab, compare_tab, offence_tab = st.tabs(
 with ask_tab:
     question = st.text_area("Your question (English, हिन्दी or Hinglish)", key="q", height=90)
     if st.button("Ask", type="primary", disabled=not question.strip()):
+        # No st.stop() here: it would halt the script and leave the other tabs empty.
+        ans = None
         if not get_service().llm_available:
             show_search(
                 question,
                 "Answer generation is off (no LLM key configured). "
                 "Showing the most relevant provisions instead.",
             )
-            st.stop()
-        try:
-            with st.spinner("Searching statutes…"):
-                ans = get_service().ask(question)
-        except Exception:
-            show_search(
-                question,
-                "The language model is unavailable right now (rate limit or "
-                "network). Showing the most relevant provisions instead.",
-            )
-            st.stop()
-
-        for m in ans.mappings:
-            badge = "✅ verified" if m.verified else "⚠️ unverified mapping"
-            st.markdown(
-                f"**{m.old_act} s.{m.old_section} → {m.new_act} s.{m.new_section}** · "
-                f"{m.subject} · _{badge}_"
-            )
-        if ans.status == AnswerStatus.REFUSED:
-            st.warning(ans.answer)
         else:
-            if ans.status == AnswerStatus.UNGROUNDED:
-                st.error("The model's answer had no valid citations. Treat with caution.")
-            st.markdown(ans.answer)
-
-        for card in ans.offence_cards:
-            cols = st.columns(4)
-            cols[0].metric("Offence", f"BNS {card.section}")
-            cols[1].metric("Cognizable", YES_NO[card.cognizable])
-            cols[2].metric("Bailable", YES_NO[card.bailable])
-            cols[3].metric("Triable by", card.triable_by)
-
-        if ans.citations:
-            st.subheader("Sources")
-            for c in ans.citations:
-                with st.expander(f"{c.key} — {c.title}"):
-                    st.caption(c.act_name)
-                    st.write(c.snippet)
-        if ans.invalid_citations:
-            st.caption(
-                "Dropped citations not in the retrieved text: " + ", ".join(ans.invalid_citations)
-            )
-        versions = ", ".join(f"{k} as on {v}" for k, v in ans.as_on.items())
-        st.caption(
-            " · ".join(f"{k}: {v:.0f} ms" for k, v in ans.latency_ms.items())
-            + (f" · Text version: {versions}" if versions else "")
-            + f" · {ans.disclaimer}"
-        )
-        if show_debug:
-            st.dataframe(
-                [
-                    {
-                        "key": r.chunk.citation_key,
-                        "title": r.chunk.title,
-                        "pinned": r.pinned,
-                        "bm25_rank": r.bm25_rank,
-                        "dense_rank": r.dense_rank,
-                        "rerank": None if r.rerank_score is None else round(r.rerank_score, 2),
-                    }
-                    for r in ans.retrieved
-                ],
-                use_container_width=True,
-            )
+            try:
+                with st.spinner("Searching statutes…"):
+                    ans = get_service().ask(question)
+            except Exception:
+                show_search(
+                    question,
+                    "The language model is unavailable right now (rate limit or "
+                    "network). Showing the most relevant provisions instead.",
+                )
+        if ans is not None:
+            render_answer(ans)
 
 # --------------------------------------------------------------------------- Convert
 with convert_tab:
